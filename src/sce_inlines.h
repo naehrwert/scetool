@@ -12,20 +12,20 @@
 #include "sce.h"
 
 
-static inline void _es_segment_info(segment_info_t *si)
+static inline void _es_segment_ext_header(segment_ext_header_t *si)
 {
 	si->offset = _ES64(si->offset);
 	si->size = _ES64(si->size);
-	si->compressed = _ES32(si->compressed);
+	si->comp_algorithm = _ES32(si->comp_algorithm);
 	si->unknown_0 = _ES32(si->unknown_0);
 	si->unknown_1 = _ES32(si->unknown_1);
 	si->encrypted = _ES32(si->encrypted);
 }
 
-static inline void _copy_es_segment_info(segment_info_t *dst, segment_info_t *src)
+static inline void _copy_es_segment_ext_header(segment_ext_header_t *dst, segment_ext_header_t *src)
 {
-	memcpy(dst, src, sizeof(segment_info_t)); 
-	_es_segment_info(dst);
+	memcpy(dst, src, sizeof(segment_ext_header_t)); 
+	_es_segment_ext_header(dst);
 }
 
 static inline void _es_ci_data_digest_40(ci_data_digest_40_t *dig)

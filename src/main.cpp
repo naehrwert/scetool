@@ -3,6 +3,7 @@
 * This file is released under the GPLv2.
 */
 #define _CRT_SECURE_NO_WARNINGS
+#define _CRT_NONSTDC_NO_DEPRECATE
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,15 +54,16 @@ static bool _decrypt_file = FALSE;
 static bool _encrypt_file = FALSE;
 
 /*! Parameters. */
+s8 *_data_path = NULL;
 s8 *_template = NULL;
-s8 *_file_type = NULL;
+s8 *_category = NULL;
 s8 *_compress_data = NULL;
 s8 *_skip_sections = NULL;
 s8 *_key_rev = NULL;
 s8 *_meta_info = NULL;
 s8 *_keyset = NULL;
 s8 *_auth_id = NULL;
-s8 *_vendor_id = NULL;
+s8 *_vender_id = NULL;
 s8 *_program_type = NULL;
 s8 *_app_version = NULL;
 s8 *_fw_version = NULL;
@@ -69,7 +71,7 @@ s8 *_add_shdrs = NULL;
 s8 *_ctrl_flags = NULL;
 s8 *_cap_flags = NULL;
 s8 *_indiv_seed = NULL;
-s8 *_license_type = NULL;
+s8 *_drm_type = NULL;
 s8 *_app_type = NULL;
 s8 *_content_id = NULL;
 s8 *_klicensee = NULL;
@@ -90,7 +92,7 @@ static s8 *_file_out = NULL;
 #define VAL_META_INFO 'm'
 #define VAL_KEYSET 'K'
 #define VAL_AUTH_ID '3'
-#define VAL_VENDOR_ID '4'
+#define VAL_VENDER_ID '4'
 #define VAL_PROGRAM_TYPE '5'
 #define VAL_APP_VERSION 'A'
 #define VAL_FW_VERSION '6'
@@ -98,7 +100,7 @@ static s8 *_file_out = NULL;
 #define VAL_CTRL_FLAGS '8'
 #define VAL_CAP_FLAGS '9'
 #define VAL_INDIV_SEED 'a'
-#define VAL_LICENSE_TYPE 'b'
+#define VAL_DRM_TYPE 'b'
 #define VAL_APP_TYPE 'c'
 #define VAL_CONTENT_ID 'f'
 #define VAL_KLICENSEE 'l'
@@ -112,6 +114,7 @@ static struct option options[] =
 	{"print-infos", ARG_REQ, NULL, 'i'},
 	{"decrypt", ARG_REQ, NULL, 'd'},
 	{"encrypt", ARG_REQ, NULL, 'e'},
+	{"data-path", ARG_REQ, NULL, 'p'},
 	{"verbose", ARG_NONE, NULL, 'v'},
 	{"raw", ARG_NONE, NULL, 'r'},
 	{"template", ARG_REQ, NULL, VAL_TEMPLATE},
@@ -122,7 +125,7 @@ static struct option options[] =
 	{"meta-info", ARG_REQ, NULL, VAL_META_INFO},
 	{"keyset", ARG_REQ, NULL, VAL_KEYSET},
 	{"program-auth-id", ARG_REQ, NULL, VAL_AUTH_ID},
-	{"program-vendor-id", ARG_REQ, NULL, VAL_VENDOR_ID},
+	{"program-vender-id", ARG_REQ, NULL, VAL_VENDER_ID},
 	{"program-type", ARG_REQ, NULL, VAL_PROGRAM_TYPE},
 	{"self-app-version", ARG_REQ, NULL, VAL_APP_VERSION},
 	{"self-fw-version", ARG_REQ, NULL, VAL_FW_VERSION},
@@ -130,12 +133,21 @@ static struct option options[] =
 	{"self-ctrl-flags", ARG_REQ, NULL, VAL_CTRL_FLAGS},
 	{"self-cap-flags", ARG_REQ, NULL, VAL_CAP_FLAGS},
 	{"self-indiv-seed", ARG_REQ, NULL, VAL_INDIV_SEED},
-	{"np-license-type", ARG_REQ, NULL, VAL_LICENSE_TYPE},
+	{"np-drm-type", ARG_REQ, NULL, VAL_DRM_TYPE},
 	{"np-app-type", ARG_REQ, NULL, VAL_APP_TYPE},
 	{"np-content-id", ARG_REQ, NULL, VAL_CONTENT_ID},
 	{"np-klicensee", ARG_REQ, NULL, VAL_KLICENSEE},
 	{"np-real-fname", ARG_REQ, NULL, VAL_REAL_FNAME},
 	{"np-add-sig", ARG_REQ, NULL, VAL_ADD_SIG},
+	{"pkg-type", ARG_REQ, NULL, 'B'},
+	{"pkg-id", ARG_REQ, NULL, 'C'},
+	{"pkg-version", ARG_REQ, NULL, 'D'},
+	{"pkg-attribute", ARG_REQ, NULL, 'E'},
+	{"pkg-region", ARG_REQ, NULL, 'F'},
+	{"pkg-image-offset", ARG_REQ, NULL, 'G'},
+	{"pkg-chunk-offset", ARG_REQ, NULL, 'H'},
+	{"pkg-current-chunk", ARG_REQ, NULL, 'I'},
+	{"pkg-chunks-total", ARG_REQ, NULL, 'J'},
 	{NULL, ARG_NULL, NULL, 0}
 };
 
@@ -160,18 +172,19 @@ static void print_usage()
 	printf(" -d, --decrypt           File-in File-out      Decrypt/dump SCE file.\n");
 	printf(" -e, --encrypt           File-in File-out      Encrypt/create SCE file.\n");
 	printf("OPTIONS                  Possible Values       Explanation\n");
+	printf(" -p, --data-path         Path/of/the/data      Define the path of the 'data' dir.\n");
 	printf(" -v, --verbose                                 Enable verbose output.\n");
 	printf(" -r, --raw                                     Enable raw value output.\n");
 	printf(" -t, --template          File-in               Template file (SELF only)\n");
-	printf(" -0, --category          SELF/RVK/PKG/SPP      SCE File Type\n");
+	printf(" -0, --category          SELF/RVK/PKG/SPP      SCE File Category\n");
 	printf(" -1, --compress-data     TRUE/FALSE(default)   Whether to compress data or not.\n");
 	printf(" -s, --skip-sections     TRUE(default)/FALSE   Whether to skip sections or not.\n");
 	printf(" -2, --key-revision      e.g. 00,01,...,0A,... Key Revision\n");
 	printf(" -m, --meta-info         64 bytes              Use provided meta info to decrypt.\n");
 	printf(" -K, --keyset            32(Key)16(IV)\n");
 	printf("                         40(Pub)21(Priv)1(CT)  Override keyset.\n");
-	printf(" -3, --program-auth-id   e.g. 1010000001000003 Authentication ID\n");
-	printf(" -4, --program-vendor-id e.g. 01000002         Vendor ID\n");
+	printf(" -3, --program-auth-id   e.g. 1010000001000003 Authority ID\n");
+	printf(" -4, --program-vender-id e.g. 01000002         Vender ID\n");
 	printf(" -5, --program-type      LV0/LV1/LV2/APP/ISO/\n");
 	printf("                         LDR/NPDRM             Program Type\n");
 	printf(" -A, --self-app-version  e.g. 0001000000000000 Application Version\n");
@@ -180,12 +193,21 @@ static void print_usage()
 	printf(" -8, --self-ctrl-flags   32 bytes              Override control flags.\n");
 	printf(" -9, --self-cap-flags    32 bytes              Override capability flags.\n");
 	printf(" -a, --self-indiv-seed   256 bytes             Individuals Seed (ISO only)\n");
-	printf(" -b, --np-license-type   LOCAL/FREE            License Type\n");
+	printf(" -b, --np-drm-type       LOCAL/FREE            DRM Type\n");
 	printf(" -c, --np-app-type       SPRX/EXEC/USPRX/UEXEC App Type (U* for updates)\n");
 	printf(" -f, --np-content-id                           Content ID\n");
 	printf(" -l, --np-klicensee      16 bytes              Override klicensee.\n");
 	printf(" -g, --np-real-fname     e.g. EBOOT.BIN        Real Filename\n");
 	printf(" -j, --np-add-sig        TRUE/FALSE(default)   Whether to add a NP sig. or not.\n");
+	printf(" -B, --pkg-type          1 to 8                Update package type.\n");
+	printf(" -C  --pkg-id            64 bits value         Update package id.\n");
+	printf(" -D  --pkg-version       e.g. 0003004100000000 Update package version.\n");
+	printf(" -E  --pkg-attribute     32 bits value         Update package attribute.\n");
+	printf(" -F  --pkg-region        32 bits value         Update package region.\n");
+	printf(" -G  --pkg-image-offset  0(default)            Update package image offset.\n");
+	printf(" -H  --pkg-chunk-offset  0(default)            Update package chunk offset.\n");
+	printf(" -I  --pkg-current-chunk 1(default)            Update package current chunk.\n");
+	printf(" -J  --pkg-chunks-total  1(default)            Update package chunks total.\n");
 
 	//getchar();
 
@@ -196,7 +218,7 @@ static void parse_args(int argc, char **argv)
 {
 	char c;
 
-	while((c = getopt_long(argc, argv, "hki:d:e:vrt:0:1:s:2:m:K:3:4:5:A:6:7:8:9:a:b:c:f:l:g:j:", options, NULL)) != -1)
+	while((c = getopt_long(argc, argv, "hki:d:e:p:vrt:0:1:s:2:m:K:3:4:5:A:6:7:8:9:a:b:c:f:l:g:j:", options, NULL)) != -1)
 	{
 		switch(c)
 		{
@@ -230,6 +252,9 @@ static void parse_args(int argc, char **argv)
 			//Need more args.
 			goto get_args;
 			break;
+		case 'p':
+			_data_path = optarg;
+			break;
 		case 'v':
 			_verbose = TRUE;
 			break;
@@ -240,7 +265,7 @@ static void parse_args(int argc, char **argv)
 			_template = optarg;
 			break;
 		case VAL_FILE_CATEGORY:
-			_file_type = optarg;
+			_category = optarg;
 			break;
 		case VAL_COMPRESS_DATA:
 			_compress_data = optarg;
@@ -260,8 +285,8 @@ static void parse_args(int argc, char **argv)
 		case VAL_AUTH_ID:
 			_auth_id = optarg;
 			break;
-		case VAL_VENDOR_ID:
-			_vendor_id = optarg;
+		case VAL_VENDER_ID:
+			_vender_id = optarg;
 			break;
 		case VAL_PROGRAM_TYPE:
 			_program_type = optarg;
@@ -284,8 +309,8 @@ static void parse_args(int argc, char **argv)
 		case VAL_INDIV_SEED:
 			_indiv_seed = optarg;
 			break;
-		case VAL_LICENSE_TYPE:
-			_license_type = optarg;
+		case VAL_DRM_TYPE:
+			_drm_type = optarg;
 			break;
 		case VAL_APP_TYPE:
 			_app_type = optarg;
@@ -350,13 +375,27 @@ int main(int argc, char **argv)
 	if(_got_work == FALSE)
 		print_usage();
 
-	print_version();
-	printf("\n");
+//	print_version();	
+//	printf("\n");
 
-	//Try to get path from env:PS3.
-	if((ps3 = getenv(CONFIG_ENV_PS3)) != NULL)
-		if(access(ps3, 0) != 0)
-			ps3 = NULL;
+	//Try to set path from argument --data-path
+	if (_data_path != NULL)
+	{
+		if(!access(_data_path, 0))
+			ps3 = _data_path;
+		else
+		{
+			printf("[*] Error: Incorrect Data path.\n");
+			return 0;
+		}
+	}
+	else
+	{
+		//Try to get path from env:PS3.
+		if((ps3 = getenv(CONFIG_ENV_PS3)) != NULL)
+			if(access(ps3, 0) != 0)
+				ps3 = NULL;
+	}
 
 	//Load keysets.
 	if(ps3 != NULL)

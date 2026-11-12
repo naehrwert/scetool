@@ -15,14 +15,14 @@ extern id_to_name_t _program_types[];
 /*! SELF types as parameter. */
 extern id_to_name_t _program_types_params[];
 
-/* Control info types. */
-extern id_to_name_t _control_info_types[];
+/*! Supplemental header types. */
+extern id_to_name_t _supplemental_header_types[];
 
 /*! Optional header types. */
 extern id_to_name_t _optional_header_types[];
 
-/*! NPDRM license types. */
-extern id_to_name_t _np_license_types[];
+/*! NPDRM types. */
+extern id_to_name_t _np_drm_types[];
 
 /*! NPDRM application types. */
 extern id_to_name_t _np_app_types[];
@@ -30,8 +30,8 @@ extern id_to_name_t _np_app_types[];
 /*! Auth IDs. */
 extern id_to_name_t _auth_ids[];
 
-/*! Vendor IDs. */
-extern id_to_name_t _vendor_ids[];
+/*! Vender IDs. */
+extern id_to_name_t _vender_ids[];
 
 /*! ELF machines. */
 extern id_to_name_t _e_machines[];
@@ -45,19 +45,22 @@ extern id_to_name_t _sh_types[];
 /*! Program header types. */
 extern id_to_name_t _ph_types[];
 
-/*! Metadata section header types. */
-extern id_to_name_t _msh_types[];
+/*! Certified file segment types. */
+extern id_to_name_t _certified_file_segment_types[];
 
 /*! Key types. */
 extern id_to_name_t _key_categories[];
 
-/*! Key revisions. */
-//extern const s8 *_key_revisions[];
-
-/*! Cert file types. */
+/*! Certified file categories. */
 extern id_to_name_t _cert_file_categories[];
 
-/*! Signature algorithms. */
-extern id_to_name_t _sig_algorithms[];
+/*! Encryption algorithms. */
+extern id_to_name_t _enc_algorithms[];
+
+/*! Compression algorithms. */
+extern id_to_name_t _comp_algorithms[];
+
+/*! Sign algorithms. */
+extern id_to_name_t _sign_algorithms[];
 
 #endif

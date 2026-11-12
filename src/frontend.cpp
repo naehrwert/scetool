@@ -18,19 +18,20 @@
 #include "np.h"
 #include "rvk.h"
 #include "spp.h"
+#include "pkg.h"
 #include "util.h"
 #include "tables.h"
 
 /*! Parameters. */
 extern s8 *_template;
-extern s8 *_file_type;
+extern s8 *_category;
 extern s8 *_compress_data;
 extern s8 *_skip_sections;
 extern s8 *_key_rev;
 extern s8 *_meta_info;
 extern s8 *_keyset;
 extern s8 *_auth_id;
-extern s8 *_vendor_id;
+extern s8 *_vender_id;
 extern s8 *_program_type;
 extern s8 *_app_version;
 extern s8 *_fw_version;
@@ -38,7 +39,7 @@ extern s8 *_add_shdrs;
 extern s8 *_ctrl_flags;
 extern s8 *_cap_flags;
 extern s8 *_indiv_seed;
-extern s8 *_license_type;
+extern s8 *_drm_type;
 extern s8 *_app_type;
 extern s8 *_content_id;
 extern s8 *_real_fname;
@@ -73,25 +74,25 @@ static bool _fill_self_config_template(s8 *file, self_config_t *sconf)
 				_LOG_VERBOSE("Template header decrypted.\n");
 
 				_LOG_VERBOSE("Using:\n");
-				sconf->key_revision = _ES16(ctxt->cfh->key_revision);
+				sconf->key_revision = _ES16(ctxt->cfh->attribute);
 				_IF_VERBOSE(printf(" Key Revision 0x%04X\n", sconf->key_revision));
 				sconf->auth_id = _ES64(ctxt->self.ai->auth_id);
 				_IF_VERBOSE(printf(" Auth-ID      0x%016llX\n", sconf->auth_id));
-				sconf->vendor_id = _ES32(ctxt->self.ai->vendor_id);
-				_IF_VERBOSE(printf(" Vendor-ID    0x%08X\n", sconf->vendor_id));
+				sconf->vender_id = _ES32(ctxt->self.ai->vender_id);
+				_IF_VERBOSE(printf(" Vender-ID    0x%08X\n", sconf->vender_id));
 				sconf->program_type = _ES32(ctxt->self.ai->program_type);
-				_IF_VERBOSE(printf(" Program-Type    0x%08X\n", sconf->program_type));
+				_IF_VERBOSE(printf(" Program-Type 0x%08X\n", sconf->program_type));
 				sconf->app_version = _ES64(ctxt->self.ai->version);
 				_IF_VERBOSE(printf(" APP-Version  0x%016llX\n", sconf->app_version));
 
-				control_info_t *ci = sce_get_ctrl_info(ctxt, CONTROL_INFO_TYPE_DIGEST);
-				ci_data_digest_40_t *cid = (ci_data_digest_40_t *)((u8 *)ci + sizeof(control_info_t));
+				supplemental_header_t *ci = sce_get_supplemental_header(ctxt, SPPL_HEADER_TYPE_ELF_DIGEST_HEADER);
+				ci_data_digest_40_t *cid = (ci_data_digest_40_t *)((u8 *)ci + sizeof(supplemental_header_t));
 				_es_ci_data_digest_40(cid);
-				sconf->fw_version = cid->fw_version;
+				sconf->fw_version = sce_decver_to_hexver(cid->fw_version);
 				_IF_VERBOSE(printf(" FW Version   0x%016llX\n", sconf->fw_version));
 
-				ci = sce_get_ctrl_info(ctxt, CONTROL_INFO_TYPE_FLAGS);
-				sconf->ctrl_flags = (u8 *)_memdup(((u8 *)ci) + sizeof(control_info_t), 0x20);
+				ci = sce_get_supplemental_header(ctxt, SPPL_HEADER_TYPE_SELF_CONTROL_FLAGS);
+				sconf->ctrl_flags = (u8 *)_memdup(((u8 *)ci) + sizeof(supplemental_header_t), 0x20);
 				_IF_VERBOSE(_hexdump(stdout, " Control Flags   ", 0, sconf->ctrl_flags, 0x20, 0));
 
 
@@ -105,7 +106,7 @@ static bool _fill_self_config_template(s8 *file, self_config_t *sconf)
 					oh = sce_get_opt_header(ctxt, OPT_HEADER_TYPE_INDIV_SEED);
 					sconf->indiv_seed = (u8 *)_memdup(((u8 *)oh) + sizeof(opt_header_t), _ES32(oh->size) - sizeof(opt_header_t));
 					sconf->indiv_seed_size = _ES32(oh->size) - sizeof(opt_header_t);
-					_IF_VERBOSE(_hexdump(stdout, " Individuals Seed", 0, sconf->indiv_seed, sconf->indiv_seed_size, 0));
+					_IF_VERBOSE(_hexdump(stdout, " Individual Seed", 0, sconf->indiv_seed, sconf->indiv_seed_size, 0));
 				}
 
 				sconf->add_shdrs = TRUE;
@@ -157,12 +158,12 @@ static bool _fill_self_config(self_config_t *sconf)
 	}
 	sconf->auth_id = _x_to_u64(_auth_id);
 
-	if(_vendor_id == NULL)
+	if(_vender_id == NULL)
 	{
-		printf("[*] Error: Please specify a vendor ID.\n");
+		printf("[*] Error: Please specify a vender ID.\n");
 		return FALSE;
 	}
-	sconf->vendor_id = (u32)_x_to_u64(_vendor_id);
+	sconf->vender_id = (u32)_x_to_u64(_vender_id);
 
 	if(_program_type == NULL)
 	{
@@ -226,7 +227,7 @@ static bool _fill_self_config(self_config_t *sconf)
 		u32 len = strlen(_indiv_seed);
 		if(len > 0x100*2)
 		{
-			printf("[*] Error: Individuals seed must be <= 0x100 bytes.\n");
+			printf("[*] Error: Individual seed must be <= 0x100 bytes.\n");
 			return FALSE;
 		}
 		sconf->indiv_seed = _x_to_u8_buffer(_indiv_seed);
@@ -243,19 +244,19 @@ static bool _fill_npdrm_config(self_config_t *sconf)
 	if((sconf->npdrm_config = (npdrm_config_t *)malloc(sizeof(npdrm_config_t))) == NULL)
 		return FALSE;
 
-	if(_license_type == NULL)
+	if(_drm_type == NULL)
 	{
-		printf("[*] Error: Please specify a license type.\n");
+		printf("[*] Error: Please specify a drm type.\n");
 		return FALSE;
 	}
 	//TODO!
-	if(strcmp(_license_type, "FREE") == 0)
-		sconf->npdrm_config->license_type = NP_LICENSE_FREE;
-	else if(strcmp(_license_type, "LOCAL") == 0)
-		sconf->npdrm_config->license_type = NP_LICENSE_LOCAL;
+	if(strcmp(_drm_type, "FREE") == 0)
+		sconf->npdrm_config->drm_type = NP_DRM_TYPE_FREE;
+	else if(strcmp(_drm_type, "LOCAL") == 0)
+		sconf->npdrm_config->drm_type = NP_DRM_TYPE_LOCAL;
 	else
 	{
-		printf("[*] Error: Only supporting LOCAL and FREE license for now.\n");
+		printf("[*] Error: Only supporting LOCAL and FREE drm types for now.\n");
 		return FALSE;
 	}
 
@@ -319,31 +320,45 @@ void frontend_print_infos(s8 *file)
 				keyset = _x_to_u8_buffer(_keyset);
 			}
 
-			if(sce_decrypt_header(ctxt, meta_info, keyset))
-			{
-				_LOG_VERBOSE("Header decrypted.\n");
-				if(sce_decrypt_data(ctxt))
-					_LOG_VERBOSE("Data decrypted.\n");
-				else
-					printf("[*] Warning: Could not decrypt data.\n");
-			}
-			else
-				printf("[*] Warning: Could not decrypt header.\n");
+			//Checking for unencrypted header.
+			bool is_header_unencrypted = is_cert_header_encrypted(ctxt);
+			if(is_header_unencrypted == TRUE)
+				printf("[*] Unencrypted certified file detected.\n");
 
+			if(_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE)
+				printf("[*] Fake certified file detected.\n");
+			else
+			{
+				if(is_header_unencrypted == FALSE)
+				{
+					if(sce_decrypt_header(ctxt, meta_info, keyset))
+					{
+						_LOG_VERBOSE("Header decrypted.\n");
+						if(sce_decrypt_data(ctxt))
+							_LOG_VERBOSE("Data decrypted.\n");
+						else
+							printf("[*] Warning: Could not decrypt data.\n");
+					}
+					else
+						printf("[*] Warning: Could not decrypt header.\n");
+				}
+			}
+            // Print CF Header
 			cf_print_info(stdout, ctxt);
-			//sce_print_info(stdout, ctxt, keyset);
-			if(_ES16(ctxt->cfh->category) == CF_CATEGORY_SELF)
-				self_print_info(stdout, ctxt);
-			else if(_ES16(ctxt->cfh->category) == CF_CATEGORY_RVK && ctxt->mdec == TRUE)
+
+			//Print Extended Header
+			cf_ext_print_info(stdout, ctxt);
+
+			//Print Encrypted Header
+			sce_print_encrypted_info(stdout, ctxt, keyset);
+
+			//Print File Info
+			if(_ES16(ctxt->cfh->category) == CF_CATEGORY_RVK && ctxt->mdec == TRUE)
 				rvk_print(stdout, ctxt);
 			else if(_ES16(ctxt->cfh->category) == CF_CATEGORY_SPP && ctxt->mdec == TRUE)
 				spp_print(stdout, ctxt);
-			
-			sce_print_info(stdout, ctxt, keyset);
-			if(_ES16(ctxt->cfh->category) == CF_CATEGORY_SELF)
-				self_print_encrypted_info(stdout, ctxt);
-			if(ctxt->mdec == TRUE)
-				print_sce_signature_info(stdout, ctxt, keyset);
+			else if(_ES16(ctxt->cfh->category) == CF_CATEGORY_PKG && ctxt->mdec == TRUE)
+				pkg_print(stdout, ctxt);
 			
 			free(ctxt);
 		}
@@ -357,7 +372,9 @@ void frontend_print_infos(s8 *file)
 
 void frontend_decrypt(s8 *file_in, s8 *file_out)
 {
+	bool is_header_decrypted = FALSE, is_data_decrypted = FALSE, is_cert_file_unencrypted = FALSE;
 	u8 *buf = _read_buffer(file_in, NULL);
+
 	if(buf != NULL)
 	{
 		sce_buffer_ctxt_t *ctxt = sce_create_ctxt_from_buffer(buf);
@@ -385,43 +402,87 @@ void frontend_decrypt(s8 *file_in, s8 *file_out)
 				keyset = _x_to_u8_buffer(_keyset);
 			}
 
-			if(sce_decrypt_header(ctxt, meta_info, keyset))
+			//Checking for unencrypted header.
+			
+			is_cert_file_unencrypted = is_cert_header_encrypted(ctxt);
+			if(is_cert_file_unencrypted == TRUE)
+				printf("[*] Unencrypted certified file detected.\n");
+			
+			//Decrypt header.
+			if((_ES16(ctxt->cfh->attribute) != ATTRIBUTE_FAKE_CERTIFIED_FILE) && (is_cert_file_unencrypted == FALSE))
+				is_header_decrypted = sce_decrypt_header(ctxt, meta_info, keyset);
+
+			if ((_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE) || is_header_decrypted || is_cert_file_unencrypted)
 			{
-				_LOG_VERBOSE("Header decrypted.\n");
-				if(sce_decrypt_data(ctxt))
+				if((_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE) || is_cert_file_unencrypted)
+					_LOG_VERBOSE("Header is not encrypted.\n");
+				else
+					_LOG_VERBOSE("Header decrypted.\n");
+				
+				//Decrypt data.
+				if((_ES16(ctxt->cfh->attribute) != ATTRIBUTE_FAKE_CERTIFIED_FILE) && (is_cert_file_unencrypted == FALSE))
+					is_data_decrypted = sce_decrypt_data(ctxt);
+				
+				if ((_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE) || is_data_decrypted || is_cert_file_unencrypted)
 				{
-					_LOG_VERBOSE("Data decrypted.\n");
+					if((_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE) || is_cert_file_unencrypted)
+						_LOG_VERBOSE("Data is not encrypted.\n");
+					else
+						_LOG_VERBOSE("Data decrypted.\n");
+					
 					if(_ES16(ctxt->cfh->category) == CF_CATEGORY_SELF)
 					{
-						if(self_write_to_elf(ctxt, file_out) == TRUE)
-							printf("[*] ELF written to %s.\n", file_out);
+						if(_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE)
+						{
+							if(fself_write_to_elf(ctxt, file_out) == TRUE)
+								printf("[*] ELF written to %s.\n", file_out);
+							else
+								printf("[*] Error: Could not write ELF.\n");
+						}
 						else
-							printf("[*] Error: Could not write ELF.\n");
+						{
+							if(self_write_to_elf(ctxt, file_out) == TRUE)
+								printf("[*] ELF written to %s.\n", file_out);
+							else
+								printf("[*] Error: Could not write ELF.\n");
+						}
 					}
 					else if(_ES16(ctxt->cfh->category) == CF_CATEGORY_RVK)
 					{
-						if(_write_buffer(file_out, ctxt->scebuffer + _ES64(ctxt->metash[0].data_offset), 
-							_ES64(ctxt->metash[0].data_size) + _ES64(ctxt->metash[1].data_size)))
-							printf("[*] RVK written to %s.\n", file_out);
+						if(_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE)
+						{
+							//TODO, fake revoke list
+						}
 						else
-							printf("[*] Error: Could not write RVK.\n");
+						{
+							if(_write_buffer(file_out, ctxt->scebuffer + _ES64(ctxt->metash[0].data_offset), 
+								(size_t)(_ES64(ctxt->metash[0].data_size) + _ES64(ctxt->metash[1].data_size))))
+								printf("[*] RVK written to %s.\n", file_out);
+							else
+								printf("[*] Error: Could not write RVK.\n");
+						}
 					}
 					else if(_ES16(ctxt->cfh->category) == CF_CATEGORY_PKG)
 					{
-						/*if(_write_buffer(file_out, ctxt->scebuffer + _ES64(ctxt->metash[0].data_offset), 
-							_ES64(ctxt->metash[0].data_size) + _ES64(ctxt->metash[1].data_size) + _ES64(ctxt->metash[2].data_size)))
-							printf("[*] PKG written to %s.\n", file_out);
+						if(pkg_write_to_bin(ctxt, file_out) == TRUE)
+							printf("[*] PKG content written to %s.\n", file_out);
 						else
-							printf("[*] Error: Could not write PKG.\n");*/
-						printf("soon...\n");
+							printf("[*] Error: Could not write PKG content.\n");
 					}
 					else if(_ES16(ctxt->cfh->category) == CF_CATEGORY_SPP)
 					{
-						if(_write_buffer(file_out, ctxt->scebuffer + _ES64(ctxt->metash[0].data_offset), 
-							_ES64(ctxt->metash[0].data_size) + _ES64(ctxt->metash[1].data_size)))
-							printf("[*] SPP written to %s.\n", file_out);
+						if(_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE)
+						{
+							//TODO, fake security policy profile
+						}
 						else
-							printf("[*] Error: Could not write SPP.\n");
+						{
+							if(_write_buffer(file_out, ctxt->scebuffer + _ES64(ctxt->metash[0].data_offset), 
+								(size_t)(_ES64(ctxt->metash[0].data_size) + _ES64(ctxt->metash[1].data_size))))
+								printf("[*] SPP written to %s.\n", file_out);
+							else
+								printf("[*] Error: Could not write SPP.\n");
+						}
 					}
 				}
 				else
@@ -447,9 +508,9 @@ void frontend_encrypt(s8 *file_in, s8 *file_out)
 	u32 file_len = 0;
 	u8 *file;
 
-	if(_file_type == NULL)
+	if(_category == NULL)
 	{
-		printf("[*] Error: Please specify a file type.\n");
+		printf("[*] Error: Please specify a category.\n");
 		return;
 	}
 
@@ -470,11 +531,11 @@ void frontend_encrypt(s8 *file_in, s8 *file_out)
 		return;
 	}
 
-	if(strcmp(_file_type, "SELF") == 0)
+	if(strcmp(_category, "SELF") == 0)
 	{
 		if(_program_type == NULL && _template == NULL)
 		{
-			printf("[*] Error: Please specify a SELF type.\n");
+			printf("[*] Error: Please specify a program type.\n");
 			return;
 		}
 
@@ -508,17 +569,17 @@ void frontend_encrypt(s8 *file_in, s8 *file_out)
 		if(!(sconf.program_type == PROGRAM_TYPE_LDR || sconf.program_type == PROGRAM_TYPE_ISO))
 			can_compress = TRUE;
 	}
-	else if(strcmp(_file_type, "RVK") == 0)
+	else if(strcmp(_category, "RVK") == 0)
 	{
 		printf("soon...\n");
 		return;
 	}
-	else if(strcmp(_file_type, "PKG") == 0)
+	else if(strcmp(_category, "PKG") == 0)
 	{
 		printf("soon...\n");
 		return;
 	}
-	else if(strcmp(_file_type, "SPP") == 0)
+	else if(strcmp(_category, "SPP") == 0)
 	{
 		printf("soon...\n");
 		return;

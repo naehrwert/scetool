@@ -17,42 +17,19 @@
 /*! Header align. */
 #define HEADER_ALIGN 0x80
 
-/*! Cert file magic value ("SCE\0"). */
+/*! Certified file magic value ("SCE\0"). */
 #define CF_MAGIC 0x53434500
 
-/*! Cert file versions. */
-/*! Cert file version 2. */
+/*! Certified file versions. */
+/*! Certified file version 2. */
 #define CF_VERSION_2 2
+/*! Certified file version 3. */
+#define CF_VERSION_3 3
 
-/*! Key revisions. */
-#define KEY_REVISION_0 0x00
-#define KEY_REVISION_092_330 0x01
-#define KEY_REVISION_1 0x02
-//#define KEY_REVISION_ 0x03
-#define KEY_REVISION_340_342 0x04
-//#define KEY_REVISION_ 0x05
-//#define KEY_REVISION_ 0x06
-#define KEY_REVISION_350 0x07
-//#define KEY_REVISION_ 0x08
-//#define KEY_REVISION_ 0x09
-#define KEY_REVISION_355 0x0a
-//#define KEY_REVISION_ 0x0b
-//#define KEY_REVISION_ 0x0c
-#define KEY_REVISION_356 0x0d
-//#define KEY_REVISION_ 0x0e
-//#define KEY_REVISION_ 0x0f
-#define KEY_REVISION_360_361 0x10
-//#define KEY_REVISION_ 0x11
-//#define KEY_REVISION_ 0x12
-#define KEY_REVISION_365 0x13
-//#define KEY_REVISION_ 0x14
-//#define KEY_REVISION_ 0x15
-#define KEY_REVISION_370_373 0x16
-//#define KEY_REVISION_ 0x17
-//#define KEY_REVISION_ 0x18
-#define KEY_REVISION_DEBUG 0x8000
+/*! Certified File Attributes. */
+#define ATTRIBUTE_FAKE_CERTIFIED_FILE 0x8000
 
-/*! Cert file categories. */
+/*! Certified file categories. */
 /*! SELF file. */
 #define CF_CATEGORY_SELF 1
 /*! RVK file. */
@@ -62,67 +39,92 @@
 /*! SPP file. */
 #define CF_CATEGORY_SPP 4
 
-/*! Sub header types. */
+/*! Section ext header types. */
 /*! SCE version header. */
-#define SUB_HEADER_TYPE_SCEVERSION 1
-/*! SELF header. */
-#define SUB_HEADER_TYPE_SELF 3
+#define SECTION_EXT_HEADER_TYPE_SCEVERSION 1
 
-/*! Control info types. */
-/*! Control flags. */
-#define CONTROL_INFO_TYPE_FLAGS 1
-/*! Digest. */
-#define CONTROL_INFO_TYPE_DIGEST 2
-/*! NPDRM block. */
-#define CONTROL_INFO_TYPE_NPDRM 3
+/*! SELF versions. */
+#define SELF_VERSION_2 2
+#define SELF_VERSION_3 3
+
+/*! Supplemental header types. */
+/*! SELF control flags. */
+#define SPPL_HEADER_TYPE_SELF_CONTROL_FLAGS 1
+/*! ELF digest header. */
+#define SPPL_HEADER_TYPE_ELF_DIGEST_HEADER 2
+/*! NPDRM header. */
+#define SPPL_HEADER_TYPE_NPDRM_HEADER 3
 
 /*! Optional header types. */
 /*! Capability flags header. */
 #define OPT_HEADER_TYPE_CAP_FLAGS 1
-/*! Individuals seed header. */
+/*! Individual seed header. */
 #define OPT_HEADER_TYPE_INDIV_SEED 2
 /*! Control flags header 4. */
 #define OPT_HEADER_TYPE_CONTROL_FLAGS 4
 
-/*! Metadata key/iv lengths. */
-#define METADATA_INFO_KEYBITS 128
-#define METADATA_INFO_KEY_LEN 16
-#define METADATA_INFO_KEYPAD_LEN 16
-#define METADATA_INFO_IV_LEN 16
-#define METADATA_INFO_IVPAD_LEN 16
+/*! Encryption root header key/iv lengths. */
+#define ENCRYPTION_ROOT_KEY_BITS 128
+#define ENCRYPTION_ROOT_KEY_LEN 16
+#define ENCRYPTION_ROOT_KEY_PAD_LEN 16
+#define ENCRYPTION_ROOT_IV_LEN 16
+#define ENCRYPTION_ROOT_IV_PAD_LEN 16
 
-/*! Metadata section types. */
-/*! Segment header. */
+/*! Certified file segment types. */
+/*! Section headers. */
 #define METADATA_SECTION_TYPE_SHDR 1
-/*! Program header. */
+/*! Program segment. */
 #define METADATA_SECTION_TYPE_PHDR 2
 /*! Sceversion section. */
 #define METADATA_SECTION_TYPE_SCEV 3
 
-/*! Section is hashed. */
-#define METADATA_SECTION_HASHED 2
-/*! Section is not encrypted. */
-#define METADATA_SECTION_NOT_ENCRYPTED 1
-/*! Section is encrypted. */
-#define METADATA_SECTION_ENCRYPTED 3
-/*! Section is not compressed. */
-#define METADATA_SECTION_NOT_COMPRESSED 1
-/*! Section is compressed. */
-#define METADATA_SECTION_COMPRESSED 2
+/*! Certified file segment types for SELF. */
+#define SEGMENT_TYPE_SIGNED_ELF_SECTION_HEADERS 1
+#define SEGMENT_TYPE_SIGNED_ELF_PROGRAM_SEGMENT 2
+#define SEGMENT_TYPE_SIGNED_ELF_SCEVERSION 3
 
-/*! Signature types. */
-#define SIGNATURE_ALGORITHM_ECDSA 1
+/*! Certified file segment types for PKG. */
+#define SEGMENT_TYPE_UPDATE_PACKAGE_HEADER 1
+#define SEGMENT_TYPE_UPDATE_PACKAGE_CONTENTS_HEADER 2
+#define SEGMENT_TYPE_UPDATE_PACKAGE 3
+
+/*! Certified file segment types for SPP. */
+#define SEGMENT_TYPE_SECURITY_POLICY_PROFILE_HEADER 1
+#define SEGMENT_TYPE_SECURITY_POLICY_PROFILE_SEGMENT 2
+
+/*! Segment cert header types for RVK. */
+#define SEGMENT_TYPE_REVOKE_LIST_HEADER 1
+#define SEGMENT_TYPE_REVOKE_LIST_TABLE 2
+
+/*! Sign algorithms. */
+/*! Ecdsa. */
+#define SIGN_ALGORITHM_ECDSA 1
+/*! Sha1-hmac. */
+#define SIGN_ALGORITHM_SHA1_HMAC 2
+/*! Sha1. */
+#define SIGN_ALGORITHM_SHA1 3
+
+/*! Encryption algorithms. */
+/*! Plain-text. */
+#define ENC_ALGORITHM_PLAIN 1
+/*! Aes128-cbc. */
+#define ENC_ALGORITHM_AES128_CBC 2
+/*! Aes128-ctr. */
+#define ENC_ALGORITHM_AES128_CTR 3
+/*! Aes256-cbc. */
+#define ENC_ALGORITHM_AES256_CBC 4
+
+/*! Compress algorithms. */
+/*! Plain-text. */
+#define COMP_ALGORITHM_PLAIN 1
+/*! Zlib. */
+#define COMP_ALGORITHM_ZLIB 2
 
 /*! Signature sizes. */
 /*! Signature S part size. */
 #define SIGNATURE_S_SIZE 21
 /*! Signature R part size. */
 #define SIGNATURE_R_SIZE 21
-
-/*! Compressed. */
-#define SEGMENT_INFO_COMPRESSED 2
-/*! Not compressed. */
-#define SEGMENT_INFO_NOT_COMPRESSED 1
 
 /*! SCE version not present. */
 #define SCE_VERSION_NOT_PRESENT 0
@@ -147,13 +149,13 @@
 /*! NPDRM application. */
 #define PROGRAM_TYPE_NPDRM 8
 
-/*! NPDRM control info magic value ("NPD\0"). */
-#define NP_CI_MAGIC 0x4E504400
+/*! NP DRM header magic value ("NPD\0"). */
+#define NP_HEADER_MAGIC 0x4E504400
 
-/*! NPDRM license types. */
-#define NP_LICENSE_NETWORK 1
-#define NP_LICENSE_LOCAL 2
-#define NP_LICENSE_FREE 3
+/*! NP DRM types. */
+#define NP_DRM_TYPE_NETWORK 1
+#define NP_DRM_TYPE_LOCAL 2
+#define NP_DRM_TYPE_FREE 3
 
 /*! NPDRM application types. */
 #define NP_TYPE_UPDATE 0x20
@@ -170,7 +172,7 @@ typedef struct _cert_file_header
 	/*! Header version .*/
 	u32 version;
 	/*! Key revision. */
-	u16 key_revision;
+	u16 attribute;
 	/*! File category. */
 	u16 category;
 	/*! Extended header size. */
@@ -182,49 +184,49 @@ typedef struct _cert_file_header
 } cert_file_header_t;
 
 /*! SELF header. */
-typedef struct _self_header
+typedef struct _signed_elf_header
 {
-	/*! Header type. */
-	u64 header_type;
-	/*! Program info offset. */
-	u64 app_info_offset;
-	/*! ELF offset. */
-	u64 elf_offset;
+	/*! SELF version. */
+	u64 version;
+	/*! Program identification header offset. */
+	u64 program_identification_header_offset;
+	/*! ELF header offset. */
+	u64 elf_header_offset;
 	/*! Program headers offset. */
 	u64 phdr_offset;
 	/*! Section headers offset. */
 	u64 shdr_offset;
-	/*! Segment info offset. */
-	u64 segment_info_offset;
-	/*! SCE version offset. */
-	u64 sce_version_offset;
-	/*! Control info offset. */
-	u64 control_info_offset;
-	/*! Control info size. */
-	u64 control_info_size;
+	/*! Segment ext header offset. */
+	u64 segment_ext_header_offset;
+	/*! Section ext header offset. */
+	u64 section_ext_header_offset;
+	/*! Supplemental header offset. */
+	u64 supplemental_header_offset;
+	/*! Supplemental header size. */
+	u64 supplemental_header_size;
 	/*! Padding. */
 	u64 padding;
-} self_header_t;
+} signed_elf_header_t;
 
 /*! Metadata info. */
-typedef struct _metadata_info
+typedef struct _encryption_root_header
 {
 	/*! Key. */
-	u8 key[METADATA_INFO_KEY_LEN];
+	u8 key[ENCRYPTION_ROOT_KEY_LEN];
 	/*! Key padding. */
-	u8 key_pad[METADATA_INFO_KEYPAD_LEN];
+	u8 key_pad[ENCRYPTION_ROOT_KEY_PAD_LEN];
 	/*! IV. */
-	u8 iv[METADATA_INFO_IV_LEN];
+	u8 iv[ENCRYPTION_ROOT_IV_LEN];
 	/*! IV padding. */
-	u8 iv_pad[METADATA_INFO_IVPAD_LEN];
-} metadata_info_t;
+	u8 iv_pad[ENCRYPTION_ROOT_IV_PAD_LEN];
+} encryption_root_header_t;
 
-typedef struct _metadata_header
+typedef struct _certification_header
 {
 	/*! Signature input length. */
 	u64 sig_input_length;
-	/*! Signature algorithm. */
-	u32 sig_algorithm;
+	/*! Sign algorithm. */
+	u32 sign_algorithm;
 	/*! Section count. */
 	u32 section_count;
 	/*! Key count. */
@@ -233,32 +235,32 @@ typedef struct _metadata_header
 	u32 opt_header_size;
 	u32 unknown_1;
 	u32 unknown_2;
-} metadata_header_t;
+} certification_header_t;
 
-/*! Metadata section header. */
-typedef struct _metadata_section_header
+/*! Segment certification header. */
+typedef struct _segment_certification_header
 {
 	/*! Data offset. */
 	u64 data_offset;
 	/*! Data size. */
 	u64 data_size;
-	/*! Type. */
-	u32 type;
-	/*! Index. */
-	u32 index;
-	/*! Hashed. */
-	u32 hashed;
-	/*! SHA1 index. */
-	u32 sha1_index;
-	/*! Encrypted. */
-	u32 encrypted;
+	/*! Segment type. */
+	u32 segment_type;
+	/*! Segment id. */
+	u32 segment_id;
+	/*! Sign algorithm. */
+	u32 sign_algorithm;
+	/*! Signature index. */
+	u32 signature_index;
+	/*! Encryption algorithm. */
+	u32 enc_algorithm;
 	/*! Key index. */
 	u32 key_index;
 	/*! IV index. */
 	u32 iv_index;
-	/*! Compressed. */
-	u32 compressed;
-} metadata_section_header_t;
+	/*! Compress algorithm. */
+	u32 comp_algorithm;
+} segment_certification_header_t;
 
 /*! SCE file signature. */
 typedef struct _signature
@@ -269,33 +271,33 @@ typedef struct _signature
 } signature_t;
 
 /*! Segment info. */
-typedef struct _segment_info
+typedef struct _segment_ext_header
 {
 	u64 offset;
 	u64 size;
-	u32 compressed;
+	u32 comp_algorithm;
 	u32 unknown_0;
 	u32 unknown_1;
 	u32 encrypted;
-} segment_info_t;
+} segment_ext_header_t;
 
 /*! SCE version. */
-typedef struct _sce_version
+typedef struct _section_ext_header
 {
 	/*! Header type. */
-	u32 header_type;
+	u32 header_type; // section extended header version
 	/*! SCE version section present? */
-	u32 present;
+	u32 present;     // entry count
 	/*! Size. */
-	u32 size;
-	u32 unknown_3;
-} sce_version_t;
+	u32 size;        //total size
+	u32 unknown_3;   //reserved_0
+} section_ext_header_t;
 
 /*! SCE version data 0x30. */
 typedef struct _sce_version_data_30
 {
-	u16 unknown_1; //Dunno.
-	u16 unknown_2; //0x0001
+	u16 unknown_1; //Section idx.
+	u16 unknown_2; //Section type?
 	u32 unknown_3; //Padding?
 	u32 unknown_4; //Number of sections?
 	u32 unknown_5; //Padding?
@@ -308,36 +310,36 @@ typedef struct _sce_version_data_30
 //(auth_id & AUTH_ONE_MASK) has to be 0x1000000000000000
 #define AUTH_ONE_MASK 0xF000000000000000
 #define AUTH_TERRITORY_MASK 0x0FF0000000000000
-#define VENDOR_TERRITORY_MASK 0xFF000000
-#define VENDOR_ID_MASK 0x00FFFFFF
+#define VENDER_TERRITORY_MASK 0xFF000000
+#define VENDER_ID_MASK 0x00FFFFFF
 
-/*! Program info. */
-typedef struct _app_info
+/*! Program ident header. */
+typedef struct _program_identification_header
 {
 	/*! Auth ID. */
 	u64 auth_id;
-	/*! Vendor ID. */
-	u32 vendor_id;
+	/*! Vender ID. */
+	u32 vender_id;
 	/*! SELF type. */
 	u32 program_type;
 	/*! Version. */
 	u64 version;
 	/*! Padding. */
 	u64 padding;
-} app_info_t;
+} program_identification_header_t;
 
 /*! Vender ID. */
-typedef struct _vendor_id
+typedef struct _vender_id
 {
 	u8 territory;
 	u8 unknown_1;
 	u8 unknown_2;
 	u8 gos_id;
-} vendor_id_t;
+} vender_id_t;
 
 
 /*! Control info. */
-typedef struct _control_info
+typedef struct _supplemental_header
 {
 	/*! Control info type. */
 	u32 type;
@@ -345,7 +347,7 @@ typedef struct _control_info
 	u32 size;
 	/*! Next flag (1 if another info follows). */
 	u64 next;
-} control_info_t;
+} supplemental_header_t;
 
 #define CI_FLAG_00_80 0x80
 #define CI_FLAG_00_40 0x40 //root access
@@ -399,8 +401,8 @@ typedef struct _ci_data_npdrm
 	u32 magic;
 	/*! Version. */
 	u32 version;
-	/*! License type. */
-	u32 license_type;
+	/*! DRM type. */
+	u32 drm_type;
 	/*! Application type. */
 	u32 app_type;
 	/*! Content ID. */
@@ -500,31 +502,31 @@ typedef struct _sce_buffer_ctxt
 
 	/*! Cert file header. */
 	cert_file_header_t *cfh;
-	/*! File type dependent header. */
+	/*! File category dependent header. */
 	union
 	{
 		struct
 		{
 			/*! SELF header. */
-			self_header_t *selfh;
-			/*! Program info. */
-			app_info_t *ai;
-			/*! Section info. */
-			segment_info_t *si;
-			/*! SCE version. */
-			sce_version_t *sv;
-			/*! Control infos. */
+			signed_elf_header_t *selfh;
+			/*! Program identification header. */
+			program_identification_header_t *ai;
+			/*! Segment ext header. */
+			segment_ext_header_t *si;
+			/*! Section ext header. */
+			section_ext_header_t *sv;
+			/*! Supplemental headers. */
 			list_t *cis;
 			/*! Optional headers. */
 			list_t *ohs;
 		} self;
 	};
-	/*! Metadata info. */
-	metadata_info_t *metai;
-	/*! Metadata header. */
-	metadata_header_t *metah;
-	/*! Metadata section headers. */
-	metadata_section_header_t *metash;
+	/*! Encryption root header. */
+	encryption_root_header_t *erh;
+	/*! Certification header. */
+	certification_header_t *metah;
+	/*! Segment certification headers. */
+	segment_certification_header_t *metash;
 	/*! SCE file keys. */
 	u8 *keys;
 	/*! Keys length. */
@@ -560,11 +562,11 @@ typedef struct _sce_buffer_ctxt
 			u32 off_ohs;
 		} off_self;
 	};
-	/*! Metadata info offset. */
-	u32 off_metai;
-	/*! Metadata header offset. */
+	/*! Encryption root header offset. */
+	u32 off_erh;
+	/*! Certification header offset. */
 	u32 off_metah;
-	/*! Metadata section headers offset. */
+	/*! Segment certification headers offset. */
 	u32 off_metash;
 	/*! Keys offset. */
 	u32 off_keys;
@@ -593,8 +595,8 @@ sce_buffer_ctxt_t *sce_create_ctxt_build_self(u8 *elf, u32 elf_len);
 /*! Add data section to SCE context. */
 void sce_add_data_section(sce_buffer_ctxt_t *ctxt, void *buffer, u32 size, bool may_compr);
 
-/*! Set metadata section header. */
-void sce_set_metash(sce_buffer_ctxt_t *ctxt, u32 type, bool encrypted, u32 idx);
+/*! Set segment certification header. */
+void sce_set_segment_certification_header(sce_buffer_ctxt_t *ctxt, u32 segment_type, bool encrypted, u32 idx);
 
 /*! Compress data. */
 void sce_compress_data(sce_buffer_ctxt_t *ctxt);
@@ -608,6 +610,9 @@ bool sce_encrypt_ctxt(sce_buffer_ctxt_t *ctxt, u8 *keyset);
 /*! Write context to file. */
 bool sce_write_ctxt(sce_buffer_ctxt_t *ctxt, s8 *fname);
 
+/*! Is certification header encrypted? */
+bool is_cert_header_encrypted(sce_buffer_ctxt_t *ctxt);
+
 /*! Decrypt header (use passed metadata_into if not NULL). */
 bool sce_decrypt_header(sce_buffer_ctxt_t *ctxt, u8 *metadata_info, u8 *keyset);
 
@@ -617,8 +622,11 @@ bool sce_decrypt_data(sce_buffer_ctxt_t *ctxt);
 /*! Print SCE header info. */
 void cf_print_info(FILE *fp, sce_buffer_ctxt_t *ctxt);
 
-/*! Print SCE file info. */
-void sce_print_info(FILE *fp, sce_buffer_ctxt_t *ctxt, u8 *keyset);
+/*! Print SCE extended header info. */
+void cf_ext_print_info(FILE *fp, sce_buffer_ctxt_t *ctxt);
+
+/*! Print SCE encrypted header info. */
+void sce_print_encrypted_info(FILE *fp, sce_buffer_ctxt_t *ctxt, u8 *keyset);
 
 /*! Print SCE signature status. */
 void print_sce_signature_info(FILE *fp, sce_buffer_ctxt_t *ctxt, u8 *keyset);
@@ -632,8 +640,11 @@ u64 sce_str_to_version(s8 *version);
 /*! Convert hex version to dec version. */
 u64 sce_hexver_to_decver(u64 version);
 
-/*! Get control info. */
-control_info_t *sce_get_ctrl_info(sce_buffer_ctxt_t *ctxt, u32 type);
+/*! Convert dec version to hex version. */
+u64 sce_decver_to_hexver(u64 version);
+
+/*! Get supplemental header. */
+supplemental_header_t *sce_get_supplemental_header(sce_buffer_ctxt_t *ctxt, u32 type);
 
 /*! Get optional header. */
 opt_header_t *sce_get_opt_header(sce_buffer_ctxt_t *ctxt, u32 type);

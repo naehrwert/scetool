@@ -13,14 +13,10 @@
 /*! PS3 specific ELF constants. */
 /*! LV2 OS ABI. */
 #define ELFOSABI_CELL_LV2 0x66
-/*! PRX ELF type. */
-#define ET_PS3PRX 0xFFA4
 /*! PS3 Params. */
-#define PT_PS3_PARAMS 0x60000001
+#define PT_PROC_PARAM 0x60000001
 /*! PS3 PRX. */
-#define PT_PS3_PRX 0x60000002
-/*! PRX Relocations. */
-#define PT_PS3_PRX_RELOC 0x700000A4
+#define PT_PROC_PRX_PARAM 0x60000002
 
 /*! SELF config. */
 typedef struct _self_config
@@ -36,8 +32,8 @@ typedef struct _self_config
 	u16 key_revision;
 	/*! Auth ID. */
 	u64 auth_id;
-	/*! Vendor ID. */
-	u32 vendor_id;
+	/*! Vender ID. */
+	u32 vender_id;
 	/*! Program type. */
 	u32 program_type;
 	/*! Application version. */
@@ -61,10 +57,13 @@ typedef struct _self_config
 bool self_print_info(FILE *fp, sce_buffer_ctxt_t *ctxt);
 
 /*! Print SELF encrypted info. */
-bool self_print_encrypted_info(FILE *fp, sce_buffer_ctxt_t *ctxt);
+bool self_print_optional_info(FILE *fp, sce_buffer_ctxt_t *ctxt);
 
 /*! Create ELF from SELF. */
 bool self_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out);
+
+/*! Create ELF from FSELF. */
+bool fself_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out);
 
 /*! Create SELF from ELF. */
 bool self_build_self(sce_buffer_ctxt_t *ctxt, self_config_t *sconf);

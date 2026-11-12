@@ -12,8 +12,8 @@
 /*! NPDRM config. */
 typedef struct _npdrm_config
 {
-	/*! License type. */
-	u32 license_type;
+	/*! DRM type. */
+	u32 drm_type;
 	/*! Application type. */
 	u32 app_type;
 	/*! klicensee. */

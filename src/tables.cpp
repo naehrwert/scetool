@@ -39,12 +39,12 @@ id_to_name_t _program_types_params[] =
 	{0, NULL}
 };
 
-/* Control info types. */
-id_to_name_t _control_info_types[] = 
+/* Supplemental header types. */
+id_to_name_t _supplemental_header_types[] = 
 {
-	{CONTROL_INFO_TYPE_FLAGS, "Flags"},
-	{CONTROL_INFO_TYPE_DIGEST, "Digest"},
-	{CONTROL_INFO_TYPE_NPDRM, "NPDRM"},
+	{SPPL_HEADER_TYPE_SELF_CONTROL_FLAGS, "SELF Control Flags"},
+	{SPPL_HEADER_TYPE_ELF_DIGEST_HEADER, "ELF Digest Header"},
+	{SPPL_HEADER_TYPE_NPDRM_HEADER, "NPDRM Header"},
 	{0, NULL}
 };
 
@@ -52,17 +52,17 @@ id_to_name_t _control_info_types[] =
 id_to_name_t _optional_header_types[] = 
 {
 	{OPT_HEADER_TYPE_CAP_FLAGS, "Capability Flags"},
-	{OPT_HEADER_TYPE_INDIV_SEED, "Individuals Seed"},
+	{OPT_HEADER_TYPE_INDIV_SEED, "Individual Seed"},
 	{OPT_HEADER_TYPE_CONTROL_FLAGS, "Control Flags"},
 	{0, NULL}
 };
 
-/*! NPDRM license types. */
-id_to_name_t _np_license_types[] = 
+/*! NP DRM types. */
+id_to_name_t _np_drm_types[] = 
 {
-	{NP_LICENSE_NETWORK, "NETWORK"},
-	{NP_LICENSE_LOCAL, "LOCAL"},
-	{NP_LICENSE_FREE, "FREE"},
+	{NP_DRM_TYPE_NETWORK, "NETWORK"},
+	{NP_DRM_TYPE_LOCAL, "LOCAL"},
+	{NP_DRM_TYPE_FREE, "FREE"},
 	{0, NULL}
 };
 
@@ -79,6 +79,17 @@ id_to_name_t _np_app_types[] =
 /*! Auth IDs. */
 id_to_name_t _auth_ids[] = 
 {
+	{0x0000000100000001, "updater_frontend (lv1)"},
+	{0x0000000100000002, "sc_iso"},
+	{0x0000000100000005, "spu_pkg_rvk_verifier"},
+	{0x0000000100006000, "update_manager_server (lv1)"},
+	{0x0000000100009000, "sc_manager_server (lv1)"},
+	{0x0000000100011000, "spm_server (lv1)"},
+	{0x0000000100014000, "lv2_loader (lv1)"},
+	{0x0000000100015000, "profile_loader (lv1)"},
+	{0x0000000100016000, "pme_init (lv1)"},
+	{0x0000000100017000, "individual_info_mgr_server (lv1)"},
+	{0x0000000100018000, "dispatcher (lv1)"},
 	{0x1010000001000003, "retail game/update"},
 	{0x1020000401000001, "ps2emu"},
 	{0x1050000003000001, "lv2_kernel"},
@@ -152,8 +163,8 @@ id_to_name_t _auth_ids[] =
 	{0, NULL}
 };
 
-/*! Vendor IDs. */
-id_to_name_t _vendor_ids[] = 
+/*! Vender IDs. */
+id_to_name_t _vender_ids[] = 
 {
 	{0xFF000000, "hv"},
 	{0x07000001, "system"},
@@ -166,9 +177,9 @@ id_to_name_t _vendor_ids[] =
 /*! ELF machines. */
 id_to_name_t _e_machines[] = 
 {
-	{EM_PPC, "PPC"},
-	{EM_PPC64, "PPC64"},
-	{EM_SPU, "SPU"},
+	{EM_PPC, "PowerPC"},
+	{EM_PPC64, "PowerPC64"},
+	{EM_SPU, "PS3 SPU"},
 	{0, NULL}
 };
 
@@ -176,7 +187,7 @@ id_to_name_t _e_machines[] =
 id_to_name_t _e_types[] = 
 {
 	{ET_EXEC, "EXEC"},
-	{ET_PS3PRX, "PRX"},
+	{ET_SCE_PPURELEXEC, "SCE_PPURELEXEC"},
 	{0, NULL}
 };
 
@@ -215,20 +226,23 @@ id_to_name_t _ph_types[] =
 	{PT_PHDR, "PHDR"},
 	{PT_TLS, "TLS"},
 	{PT_NUM, "NUM"},
-	{PT_PS3_PARAMS, "PARAMS"},
-	{PT_PS3_PRX, "PRX"},
-	{PT_PS3_PRX_RELOC, "PRXRELOC"},
+	{PT_PROC_PARAM, "PARAM"},
+	{PT_PROC_PRX_PARAM, "PRXPARAM"},
+	{PT_SCE_PPURELA, "PPURELA"},
+	{PT_SCE_SEGSYM, "SEGSYM"},
 	{0, NULL}
 };
 
-/*! Metadata section header types. */
-id_to_name_t _msh_types[] = 
+/*! Certified file segment types. */
+id_to_name_t _certified_file_segment_types[] = 
 {
 	{METADATA_SECTION_TYPE_SHDR, "SHDR"},
 	{METADATA_SECTION_TYPE_PHDR, "PHDR"},
 	{METADATA_SECTION_TYPE_SCEV, "SCEV"},
 	{0, NULL}
 };
+
+
 
 /*! Key types. */
 id_to_name_t _key_categories[] = 
@@ -241,45 +255,6 @@ id_to_name_t _key_categories[] =
 	{0, NULL}
 };
 
-/*! Key revisions. */
-/*
-const s8 *_key_revisions[] = 
-{
-	"Revision 0", 
-	"0.92 - 3.30", 
-	"NP 0x02", 
-	"NP 0x03", 
-	"3.40 - 3.42", 
-	"NP 0x05", 
-	"NP 0x06", 
-	"3.50", 
-	"NP 0x08", 
-	"NP 0x09", 
-	"3.55", 
-	"NP 0x0b", 
-	"NP 0x0c", 
-	"3.56", 
-	"NP 0x0e", 
-	"NP 0x0f", 
-	"3.60 - 3.61", 
-	"NP 0x11", 
-	"NP 0x12", 
-	"3.65", 
-	"NP 0x14", 
-	"NP 0x15", 
-	"3.70 - 3.73", 
-	"NP 0x17", 
-	"NP 0x18", 
-	"0x19",
-	"0x1A",
-	"0x1B",
-	"0x1C",
-	"0x1D",
-	"0x1E",
-	"0x1F"
-};
-*/
-
 /*! Cert file types. */
 id_to_name_t _cert_file_categories[] = 
 {
@@ -290,8 +265,26 @@ id_to_name_t _cert_file_categories[] =
 	{0, NULL}
 };
 
-id_to_name_t _sig_algorithms[] = 
+id_to_name_t _enc_algorithms[] = 
 {
-	{SIGNATURE_ALGORITHM_ECDSA, "ECDSA"},
+	{ENC_ALGORITHM_PLAIN, "PLAIN"},
+	{ENC_ALGORITHM_AES128_CBC, "AES128-CBC"},
+	{ENC_ALGORITHM_AES128_CTR, "AES128-CTR"},
+	{ENC_ALGORITHM_AES256_CBC, "AES256_CBC"},
+	{0, NULL}
+};
+
+id_to_name_t _comp_algorithms[] = 
+{
+	{COMP_ALGORITHM_PLAIN, "PLAIN"},
+	{COMP_ALGORITHM_ZLIB, "ZLIB"},
+	{0, NULL}
+};
+
+id_to_name_t _sign_algorithms[] = 
+{
+	{SIGN_ALGORITHM_ECDSA, "ECDSA"},
+	{SIGN_ALGORITHM_SHA1_HMAC, "SHA1_HMAC"},
+	{SIGN_ALGORITHM_SHA1, "SHA1"},
 	{0, NULL}
 };

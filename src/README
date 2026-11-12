@@ -66,7 +66,7 @@ OPTIONS                 Possible Values       Explanation
  -v, --verbose                                Enable verbose output.
  -r, --raw                                    Enable raw value output.
  -t, --template         File-in               Template file (SELF only)
- -0, --category         SELF/RVK/PKG/SPP      SCE File Type
+ -0, --category         SELF/RVK/PKG/SPP      SCE File Category
  -1, --compress-data    TRUE/FALSE(default)   Whether to compress data or not.
  -s, --skip-sections    TRUE(default)/FALSE   Whether to skip sections or not.
  -2, --key-revision     e.g. 00,01,...,0A,... Key Revision
@@ -74,8 +74,8 @@ OPTIONS                 Possible Values       Explanation
 
  -K, --keyset           32(Key)16(IV)
                         40(Pub)21(Priv)1(CT)  Override keyset.
- -3, --program-auth-id     e.g. 1010000001000003 Authentication ID
- -4, --program-vendor-id   e.g. 01000002         Vendor ID
+ -3, --program-auth-id     e.g. 1010000001000003 Authority ID
+ -4, --program-vender-id   e.g. 01000002         Vender ID
  -5, --program-type        LV0/LV1/LV2/APP/ISO/
                         LDR/NPDRM             Program Type
  -A, --self-app-version e.g. 0001000000000000 Application Version
@@ -83,7 +83,7 @@ OPTIONS                 Possible Values       Explanation
  -7, --self-add-shdrs   TRUE(default)/FALSE   Whether to add ELF shdrs or not.
  -8, --self-ctrl-flags  32 bytes              Override control flags.
  -9, --self-cap-flags   32 bytes              Override capability flags.
- -b, --np-license-type  LOCAL/FREE            License Type
+ -b, --np-drm-type      LOCAL/FREE            DRM Type
  -c, --np-app-type      SPRX/EXEC/USPRX/UEXEC App Type (U* for updates)
  -f, --np-content-id                          Content ID
  -l, --np-klicensee     16 bytes              Override klicensee.
@@ -105,13 +105,13 @@ Version 0.2.14
 - Added PS3 Linux support.
 - Fixed ECDSA checking.
 Version 0.2.13
-- Unlocked decryption for self files with network license type.
+- Unlocked decryption for self files with network drm type.
 - Fixed one minor bug with capability flags.
 Version 0.2.12
  - Enabled options to compress and skip sections for SPU selfs.
  - Extended information about the NPDRM selfs.
 Version 0.2.11
- - Added .klic files support for easy decryption of the free-license-type NPDRM selfs.
+ - Added .klic files support for easy decryption of the free-drm-type NPDRM selfs.
  - "PS3" path environment variable will now be searched for "data", "raps" and "klics" directories.
  - Enabled encryption for APP and NPDRM SPU selfs. 
 Version 0.2.10
@@ -131,7 +131,7 @@ Version 0.2.8 (intermediate release):
  - Added SPP parsing.
  - Decrypting RVK/SPP will now write header+data to file.
 Version 0.2.7:
- - Added local NP license handling.
+ - Added local NPDRM TYPE handling.
  - Added option to override klicensee.
  - Added option to disable section skipping (in SELF generation).
 Version 0.2.5:

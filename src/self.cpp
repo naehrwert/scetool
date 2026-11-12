@@ -46,41 +46,305 @@ static void _get_phdr_flags(s8 *str, u64 flags)
 		str[2] = 'R';
 }
 
-void _print_self_header(FILE *fp, self_header_t *h)
+s64 _get_compressed_self_diff(sce_buffer_ctxt_t *ctxt)
 {
-	fprintf(fp, "[*] Extended Header:\n");
-	fprintf(fp, "[*] Signed Elf Header:\n");
-	fprintf(fp, " Version                    0x%016llX\n", _ES64(h->header_type));
-	fprintf(fp, " Prog Ident Header Offset   0x%016llX\n", _ES64(h->app_info_offset));
-	fprintf(fp, " ELF Header Offset          0x%016llX\n", _ES64(h->elf_offset));
+	const u8 *eident;
+//	const u16 *e_type;
+	bool is_fself;
+	bool is_elf32;
+	bool is_elf64;
+	u32 i;
+	s64 res = -1;
+
+	//Check for SELF.
+	if(_ES16(ctxt->cfh->category) != CF_CATEGORY_SELF)
+		return -1;
+
+	if(_ES16(ctxt->cfh->attribute) == ATTRIBUTE_FAKE_CERTIFIED_FILE)
+		is_fself = TRUE;
+	else
+		is_fself = FALSE;
+
+	eident = ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset);
+
+	if(eident[EI_CLASS] == ELFCLASS32)
+		is_elf32 = TRUE;
+	else
+		is_elf32 = FALSE;
+	
+	if(eident[EI_CLASS] == ELFCLASS64)
+		is_elf64 = TRUE;
+	else
+		is_elf64 = FALSE;
+
+//	e_type = (u16 *)(ctxt->scebuffer + (_ES64(ctxt->self.selfh->elf_header_offset)) + EI_NIDENT);
+
+//	if(_ES16((u16)*e_type) != ET_EXEC)
+//		return -1;
+	
+	if (_ES64(ctxt->self.selfh->shdr_offset) == 0)
+		return -1;
+	
+	if (is_elf32)
+	{
+		Elf32_Ehdr *eh = (Elf32_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset));
+		Elf32_Phdr *ph = (Elf32_Phdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->phdr_offset));
+		if(is_fself)
+		{
+			//32 fself
+			if ((_ES64(ctxt->self.selfh->shdr_offset) !=0) && (_ES64(ctxt->self.selfh->shdr_offset) > _ES64(ctxt->cfh->file_offset)))
+			{
+				//fast method
+				res = (_ES32(eh->e_shoff) - _ES64(ctxt->self.selfh->shdr_offset) +  _ES64(ctxt->cfh->file_offset));
+			}
+			else
+			{
+				segment_ext_header_t *segeh = ctxt->self.si;
+				u64 pseg_end_offset;
+				u64 comp_pseg_end_offset;
+				u64 diff = 0;
+
+				for(i = 0; i < _ES16(eh->e_phnum); i++)
+				{
+					//Handling LOADable program segments only.
+					if(_ES32(ph[i].p_type) == PT_LOAD)
+					{
+						if(_ES32(segeh[i].comp_algorithm) != COMP_ALGORITHM_PLAIN)
+						{
+							pseg_end_offset = (_ES32(ph[i].p_offset)) + (_ES32(ph[i].p_filesz));
+							comp_pseg_end_offset = (_ES64(segeh[i].offset)) + (_ES64(segeh[i].size));
+							diff = pseg_end_offset - comp_pseg_end_offset + _ES64(ctxt->cfh->file_offset);
+						}
+					}
+				}
+				// Could be implemented better.
+				if(_ES64(ctxt->self.selfh->section_ext_header_offset) != 0)
+					diff -= (diff % 0x10);
+
+				res = diff;
+			}
+		}
+		else
+		{
+			//32 self
+			if ((_ES64(ctxt->self.selfh->shdr_offset) !=0) && (_ES64(ctxt->self.selfh->shdr_offset) > _ES64(ctxt->cfh->file_offset)))
+			{
+				//fast method
+				res = (_ES32(eh->e_shoff) - _ES64(ctxt->self.selfh->shdr_offset) +  _ES64(ctxt->cfh->file_offset));
+			}
+			else
+			{
+				if (ctxt->mdec != TRUE)
+					return -1;
+
+				certification_header_t *certh = ctxt->metah;
+				segment_certification_header_t *segch = ctxt->metash;
+				u64 pseg_diff = 0, diff = 0, distance = 0, distance_comp = 0, distance_diff = 0, elf_offset = 0, self_offset = _ES64(ctxt->cfh->file_offset);
+
+				for(i = 0; i < _ES32(certh->section_count); i++)
+				{
+					//Handling program segments.
+					if(_ES32(segch[i].segment_type) == METADATA_SECTION_TYPE_PHDR)
+					{
+
+						//PT_PROC_PRX_PARAM can not be compressed, cause it is a part of some another loadable segment.
+						if((_ES32(segch[i].segment_type) == METADATA_SECTION_TYPE_PHDR) && _ES32(ph[(_ES32(segch[i].segment_id))].p_type) == PT_PROC_PRX_PARAM && (_ES32(segch[i].comp_algorithm) == COMP_ALGORITHM_ZLIB))
+							return -1;
+
+						//Handling LOADable program segments only.
+						if(_ES32(ph[(_ES32(segch[i].segment_id))].p_type) == PT_LOAD)
+						{
+							distance = ((_ES32(ph[(_ES32(segch[i].segment_id))].p_offset)) - elf_offset); //distance in elf
+							distance_comp = _ES64(segch[i].data_offset) - self_offset; //distance in self
+							distance_diff = distance_comp - distance;
+							pseg_diff = ((_ES32(ph[(_ES32(segch[i].segment_id))].p_filesz)) - (_ES64(segch[i].data_size)));
+
+//							fprintf(stdout, " elf_offset      0x%016llX\n", elf_offset);
+//							fprintf(stdout, " self_offset     0x%016llX\n", self_offset);
+//							fprintf(stdout, " DIST_IN_ELF     0x%016llX\n", distance);
+//							fprintf(stdout, " DIST_IN_SELF    0x%016llX\n", distance_comp);
+//							fprintf(stdout, " DIST_DIFF       0x%016llX\n", distance_diff);
+//							fprintf(stdout, " PSEG_DIFF       0x%016llX\n", pseg_diff);
+
+							//update offsets.
+							elf_offset = (elf_offset + distance + _ES32(ph[(_ES32(segch[i].segment_id))].p_filesz));
+							self_offset =  (self_offset + distance_comp + _ES64(segch[i].data_size));
+
+							//update difference.
+							diff += (pseg_diff - distance_diff);
+						}
+					}
+
+//					fprintf(stdout, " DIFFERENCE      0x%016llX\n\n", diff);
+				}
+
+				//fix difference.
+				if (pseg_diff == 0)
+				{
+					diff = diff + distance_diff;
+//					fprintf(stdout, " DIFFERENCE      0x%016llX\n\n", diff);
+				}
+
+				res = diff;
+			}
+		}
+	}
+
+	if (is_elf64)
+	{
+		Elf64_Ehdr *eh = (Elf64_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset));
+		Elf64_Phdr *ph = (Elf64_Phdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->phdr_offset));
+		if(is_fself)
+		{
+			//64 fself
+			if ((_ES64(ctxt->self.selfh->shdr_offset) !=0) && (_ES64(ctxt->self.selfh->shdr_offset) > _ES64(ctxt->cfh->file_offset)))
+			{
+				//fast method
+				res = (_ES64(eh->e_shoff) - _ES64(ctxt->self.selfh->shdr_offset) +  _ES64(ctxt->cfh->file_offset));
+			}
+			else
+			{
+				segment_ext_header_t *segeh = ctxt->self.si;
+				u64 pseg_end_offset;
+				u64 comp_pseg_end_offset;
+				u64 diff = 0;
+
+				for(i = 0; i < _ES16(eh->e_phnum); i++)
+				{
+					//Handling LOADable program segments only.
+					if(_ES32(ph[i].p_type) == PT_LOAD)
+					{
+						if(_ES32(segeh[i].comp_algorithm) != COMP_ALGORITHM_PLAIN)
+						{
+							pseg_end_offset = (_ES64(ph[i].p_offset)) + (_ES64(ph[i].p_filesz));
+							comp_pseg_end_offset = (_ES64(segeh[i].offset)) + (_ES64(segeh[i].size));
+							diff = pseg_end_offset - comp_pseg_end_offset + _ES64(ctxt->cfh->file_offset);
+						}
+					}
+				}
+				// Could be implemented better.
+				if(_ES64(ctxt->self.selfh->section_ext_header_offset) != 0)
+					diff -= (diff % 0x10);
+
+				res = diff;
+			}
+		}
+		else
+		{
+			//64 self
+			if ((_ES64(ctxt->self.selfh->shdr_offset) !=0) && (_ES64(ctxt->self.selfh->shdr_offset) > _ES64(ctxt->cfh->file_offset)))
+			{
+				//fast method
+				res = (_ES64(eh->e_shoff) - _ES64(ctxt->self.selfh->shdr_offset) +  _ES64(ctxt->cfh->file_offset));
+			}
+			else
+			{
+				if (ctxt->mdec != TRUE)
+					return -1;
+
+				certification_header_t *certh = ctxt->metah;
+				segment_certification_header_t *segch = ctxt->metash;
+				u64 pseg_diff = 0, diff = 0, distance = 0, distance_comp = 0, distance_diff = 0, elf_offset = 0, self_offset = _ES64(ctxt->cfh->file_offset);
+
+				for(i = 0; i < _ES32(certh->section_count); i++)
+				{
+					//Handling program segments.
+					if(_ES32(segch[i].segment_type) == METADATA_SECTION_TYPE_PHDR)
+					{
+						//PT_PROC_PRX_PARAM can not be compressed, cause it is a part of some another loadable segment.
+						if((_ES32(ph[(_ES32(segch[i].segment_id))].p_type) == PT_PROC_PRX_PARAM) &&  (_ES32(segch[i].comp_algorithm) == COMP_ALGORITHM_ZLIB))
+							return -1;
+
+						//Handling LOADable program segments only.
+						if (_ES32(ph[(_ES32(segch[i].segment_id))].p_type) == PT_LOAD)
+						{
+							distance = ((_ES64(ph[(_ES32(segch[i].segment_id))].p_offset)) - elf_offset); //distance in elf
+							distance_comp = _ES64(segch[i].data_offset) - self_offset; //distance in self
+							distance_diff = distance_comp - distance;
+							pseg_diff = ((_ES64(ph[(_ES32(segch[i].segment_id))].p_filesz)) - (_ES64(segch[i].data_size)));
+
+//							fprintf(stdout, " elf_offset      0x%016llX\n", elf_offset);
+//							fprintf(stdout, " self_offset     0x%016llX\n", self_offset);
+//							fprintf(stdout, " DIST_IN_ELF     0x%016llX\n", distance);
+//							fprintf(stdout, " DIST_IN_SELF    0x%016llX\n", distance_comp);
+//							fprintf(stdout, " DIST_DIFF       0x%016llX\n", distance_diff);
+//							fprintf(stdout, " PSEG_DIFF       0x%016llX\n", pseg_diff);
+
+							//update offsets.
+							elf_offset = (elf_offset + distance + _ES64(ph[(_ES32(segch[i].segment_id))].p_filesz));
+							self_offset =  (self_offset + distance_comp + _ES64(segch[i].data_size));
+
+							//update difference.
+							diff += (pseg_diff - distance_diff);
+						}
+					}
+//					fprintf(stdout, " DIFFERENCE      0x%016llX\n\n", diff);
+				}
+
+				//fix difference.
+
+					if (pseg_diff == 0)
+					{
+						diff = diff + distance_diff;
+//						fprintf(stdout, " DIFFERENCE      0x%016llX\n\n", diff);
+					}
+				res = diff;
+			}
+		}
+	}
+//	fprintf(stdout, " RESULT      0x%016llX\n", res);
+	return res;
+}
+
+bool _is_shstrtab_valid(u8 *shstrtab_buf, u32 shstrtab_name_offset)
+{
+	if (!strncmp((s8 *)(shstrtab_buf + shstrtab_name_offset), ".shstrtab", 10))
+		return TRUE;
+
+	return FALSE;
+}
+
+void _print_signed_elf_header(FILE *fp, signed_elf_header_t *h)
+{
+	fprintf(fp, "[*] Signed ELF Header:\n");
+	fprintf(fp, " Version                    0x%016llX\n", _ES64(h->version));
+	fprintf(fp, " Prog Ident Header Offset   0x%016llX\n", _ES64(h->program_identification_header_offset));
+	fprintf(fp, " ELF Header Offset          0x%016llX\n", _ES64(h->elf_header_offset));
 	fprintf(fp, " ELF Program Headers Offset 0x%016llX\n", _ES64(h->phdr_offset));
 	
 	if ((_ES64(h->shdr_offset)) != 0)
 		fprintf(fp, " ELF Section Headers Offset 0x%016llX\n", _ES64(h->shdr_offset));
 	else
-		fprintf(fp, " ELF Section Headers Offset N\\A\n");
-	
-	fprintf(fp, " Segment Info Offset        0x%016llX\n", _ES64(h->segment_info_offset));
-	
-	if ((_ES64(h->sce_version_offset)) != 0)
-		fprintf(fp, " SCE Version Offset         0x%016llX\n", _ES64(h->sce_version_offset));
-	else
-		fprintf(fp, " SCE Version Offset         N\\A\n");
+		fprintf(fp, " ELF Section Headers Offset N/A\n");
 
-	if ((_ES64(h->control_info_offset)) != 0)
-	{
-		fprintf(fp, " Supplemental Header Offset 0x%016llX\n", _ES64(h->control_info_offset));
-		fprintf(fp, " Supplemental Header Size   0x%016llX\n", _ES64(h->control_info_size));
-	}
+	if ((_ES64(h->segment_ext_header_offset)) != 0)
+		fprintf(fp, " Segment Ext Header Offset  0x%016llX\n", _ES64(h->segment_ext_header_offset));
 	else
+		fprintf(fp, " Segment Ext Header Offset  N/A\n");
+
+	if ((_ES64(h->section_ext_header_offset)) != 0)
+		fprintf(fp, " Section Ext Header Offset  0x%016llX\n", _ES64(h->section_ext_header_offset));
+	else
+		fprintf(fp, " Section Ext Header Offset  N/A\n");
+
+	//SELF v.3+ members
+	if (_ES64(h->version) > SELF_VERSION_2)
 	{
-		fprintf(fp, " Supplemental Header Offset N\\A\n");
-		fprintf(fp, " Supplemental Header Size   N\\A\n");
+		if ((_ES64(h->supplemental_header_offset)) != 0)
+		{
+			fprintf(fp, " Supplemental Header Offset 0x%016llX\n", _ES64(h->supplemental_header_offset));
+			fprintf(fp, " Supplemental Header Size   0x%016llX\n", _ES64(h->supplemental_header_size));
+		}
+		else
+		{
+			fprintf(fp, " Supplemental Header Offset N/A\n");
+			fprintf(fp, " Supplemental Header Size   N/A\n");
+		}
 	}
 	//fprintf(fp, " padding             0x%016llX\n", _ES64(h->padding));
 }
 
-void _print_app_info(FILE *fp, app_info_t *ai)
+void _print_program_identification_header(FILE *fp, program_identification_header_t *ai)
 {
 	const s8 *name;
 
@@ -96,26 +360,26 @@ void _print_app_info(FILE *fp, app_info_t *ai)
 	else
 		fprintf(fp, " Auth-ID   0x%016llX\n", _ES64(ai->auth_id));
 	
-	name = _get_name(_vendor_ids, _ES32(ai->vendor_id));
+	name = _get_name(_vender_ids, _ES32(ai->vender_id));
 	if(name != NULL)
 	{
-		fprintf(fp, " Vendor-ID ");
-		_PRINT_RAW(fp, "0x%08X ", _ES32(ai->vendor_id));
+		fprintf(fp, " Vender-ID ");
+		_PRINT_RAW(fp, "0x%08X ", _ES32(ai->vender_id));
 		fprintf(fp, "[%s]\n", name);
 	}
 	else
-		fprintf(fp, " Vendor-ID 0x%08X\n", _ES32(ai->vendor_id));
+		fprintf(fp, " Vender-ID 0x%08X\n", _ES32(ai->vender_id));
 	
-	vendor_id_t *vendor = (vendor_id_t*)(&ai->vendor_id);
-	_PRINT_RAW(fp, " Territory 0x%02X\n", (vendor->territory));
-	//_PRINT_RAW(fp, " unknown_1 0x%02X\n", (vendor->unknown_1));
-	//_PRINT_RAW(fp, " unknown_2 0x%02X\n", (vendor->unknown_2));
-	_PRINT_RAW(fp, " Gos-id    0x%02X\n", (vendor->gos_id));
+	vender_id_t *vender = (vender_id_t*)(&ai->vender_id);
+	_PRINT_RAW(fp, " Territory 0x%02X\n", (vender->territory));
+	//_PRINT_RAW(fp, " unknown_1 0x%02X\n", (vender->unknown_1));
+	//_PRINT_RAW(fp, " unknown_2 0x%02X\n", (vender->unknown_2));
+	_PRINT_RAW(fp, " Gos-id    0x%02X\n", (vender->gos_id));
 
 	name = _get_name(_program_types, _ES32(ai->program_type));
 	if(name != NULL)
 	{
-		fprintf(fp, " Type      ", name);
+		fprintf(fp, " Type      ");
 		_PRINT_RAW(fp, "0x%08X ", _ES32(ai->program_type));
 		fprintf(fp, "[%s]\n", name);
 	}
@@ -127,49 +391,56 @@ void _print_app_info(FILE *fp, app_info_t *ai)
 	//fprintf(fp, " padding   0x%016llX\n", _ES64(ai->padding));
 }
 
-void _print_segment_info_header_2(FILE *fp)
+void _print_segment_ext_header_v2_entry_names(FILE *fp)
 {
-	fprintf(fp, "[*] Segment Infos:\n");
+	fprintf(fp, "[*] Segment Ext Header:\n");
 	fprintf(fp, " Idx Offset   Size\n");
 }
 
-void _print_segment_info_header_3(FILE *fp)
+void _print_segment_ext_header_v3_entry_names(FILE *fp)
 {
-	fprintf(fp, "[*] Segment Infos:\n");
-	fprintf(fp, " Idx Offset   Size     Compressed unk0     unk1     Encrypted\n");
+	fprintf(fp, "[*] Segment Ext Header:\n");
+	fprintf(fp, " Idx Offset   Size     CompAlgorithm unk0     unk1     Encrypted\n");
 }
 
-void _print_segment_info_2(FILE *fp, segment_info_t *si, u32 idx)
+void _print_segment_ext_header_v2_info(FILE *fp, segment_ext_header_t *si, u32 idx)
 {
 	fprintf(fp, " %03d %08X %08X\n", 
 		idx, (u32)_ES64(si->offset), (u32)_ES64(si->size));
 }
 
-void _print_segment_info_3(FILE *fp, segment_info_t *si, u32 idx)
+//void _print_segment_ext_header_v3_info(FILE *fp, segment_ext_header_t *si, u32 idx)
+//{
+//	fprintf(fp, " %03d %08X %08X %s     %08X %08X %s\n", 
+//		idx, (u32)_ES64(si->offset), (u32)_ES64(si->size), _ES32(si->comp_algorithm) == COMP_ALGORITHM_ZLIB ? "[ZLIB]   " : _ES32(si->comp_algorithm) == COMP_ALGORITHM_PLAIN ? "[PLAIN]  " : "[UNKNOWN]", 
+//		_ES32(si->unknown_0), _ES32(si->unknown_1), _ES32(si->encrypted) == 1 ? "[YES]" : "[NO] ");
+//}
+
+void _print_segment_ext_header_v3_info(FILE *fp, segment_ext_header_t *si, u32 idx)
 {
-	fprintf(fp, " %03d %08X %08X %s      %08X %08X %s\n", 
-		idx, (u32)_ES64(si->offset), (u32)_ES64(si->size), _ES32(si->compressed) == 2 ? "[YES]" : "[NO ]", 
-		_ES32(si->unknown_0), _ES32(si->unknown_1), _ES32(si->encrypted) == 1 ? "[YES]" : "[NO ]");
+	fprintf(fp, " %03d %08X %08X %s     %08X %08X %08X\n", 
+		idx, (u32)_ES64(si->offset), (u32)_ES64(si->size), _ES32(si->comp_algorithm) == COMP_ALGORITHM_ZLIB ? "[ZLIB]   " : _ES32(si->comp_algorithm) == COMP_ALGORITHM_PLAIN ? "[PLAIN]  " : "[UNKNOWN]", 
+		_ES32(si->unknown_0), _ES32(si->unknown_1), _ES32(si->encrypted));
 }
 
-void _print_sce_version(FILE *fp, sce_version_t *sv)
+void _print_section_ext_header(FILE *fp, section_ext_header_t *sv)
 {
-	fprintf(fp, "[*] SCE Version:\n");
+	fprintf(fp, "[*] Section Ext Header:\n");
 	fprintf(fp, " Header Type 0x%08X\n", _ES32(sv->header_type));
 	fprintf(fp, " Present     [%s]\n", _ES32(sv->present) == SCE_VERSION_PRESENT ? "TRUE" : "FALSE");
 	fprintf(fp, " Size        0x%08X\n", _ES32(sv->size));
 	fprintf(fp, " unknown_3   0x%08X\n", _ES32(sv->unknown_3));
 }
 
-void _print_control_info(FILE *fp, control_info_t *ci)
+void _print_supplemental_header(FILE *fp, supplemental_header_t *ci)
 {
 	const s8 *name;
 	time_t t;
 	tm* aTm;
 
-	fprintf(fp, "[*] Supplemental Header\n");
+	fprintf(fp, "[*] Supplemental Header:\n");
 
-	name = _get_name(_control_info_types, _ES32(ci->type));
+	name = _get_name(_supplemental_header_types, _ES32(ci->type));
 	if(name != NULL)
 		fprintf(fp, " Type      %s\n", name);
 	else
@@ -180,41 +451,41 @@ void _print_control_info(FILE *fp, control_info_t *ci)
 
 	switch(_ES32(ci->type))
 	{
-	case CONTROL_INFO_TYPE_FLAGS:
-		_hexdump(fp, " Flags", 0, (u8 *)ci + sizeof(control_info_t), _ES32(ci->size) - sizeof(control_info_t), FALSE);
+	case SPPL_HEADER_TYPE_SELF_CONTROL_FLAGS:
+		_hexdump(fp, " Flags", 0, (u8 *)ci + sizeof(supplemental_header_t), _ES32(ci->size) - sizeof(supplemental_header_t), FALSE);
 		break;
-	case CONTROL_INFO_TYPE_DIGEST:
+	case SPPL_HEADER_TYPE_ELF_DIGEST_HEADER:
 		if(_ES32(ci->size) == 0x30)
 		{
-			ci_data_digest_30_t *dig = (ci_data_digest_30_t *)((u8 *)ci + sizeof(control_info_t));
+			ci_data_digest_30_t *dig = (ci_data_digest_30_t *)((u8 *)ci + sizeof(supplemental_header_t));
 			_hexdump(fp, " Digest", 0, dig->digest, 20, FALSE);
 		}
 		else if(_ES32(ci->size) == 0x40)
 		{
-			ci_data_digest_40_t *dig = (ci_data_digest_40_t *)((u8 *)ci + sizeof(control_info_t));
+			ci_data_digest_40_t *dig = (ci_data_digest_40_t *)((u8 *)ci + sizeof(supplemental_header_t));
 			_hexdump(fp, " Digest 1  ", 0, dig->digest1, 20, FALSE);
 			_hexdump(fp, " Digest 2  ", 0, dig->digest2, 20, FALSE);
 			if(_ES64(dig->fw_version) != 0)
 				fprintf(fp, " FW Version %d [%02d.%02d]\n", (u32)_ES64(dig->fw_version), ((u32)_ES64(dig->fw_version))/10000, (((u32)_ES64(dig->fw_version))%10000)/100);
 		}
 		break;
-	case CONTROL_INFO_TYPE_NPDRM:
+	case SPPL_HEADER_TYPE_NPDRM_HEADER:
 		{
-			ci_data_npdrm_t *np = (ci_data_npdrm_t *)((u8 *)ci + sizeof(control_info_t));
+			ci_data_npdrm_t *np = (ci_data_npdrm_t *)((u8 *)ci + sizeof(supplemental_header_t));
 			//Was already fixed in decrypt_header.
 			//_es_ci_data_npdrm(np);
-			fprintf(fp, " Magic          0x%08X [%s]\n", _ES32(np->magic), (_ES32(np->magic) == NP_CI_MAGIC ? "OK" : "ERROR"));
+			fprintf(fp, " Magic          0x%08X [%s]\n", _ES32(np->magic), (_ES32(np->magic) == NP_HEADER_MAGIC ? "OK" : "ERROR"));
 			fprintf(fp, " Version        0x%08X\n", _ES32(np->version));
 			
-			name = _get_name(_np_license_types, _ES32(np->license_type));
+			name = _get_name(_np_drm_types, _ES32(np->drm_type));
 			if(name != NULL)
 			{
-				fprintf(fp, " Licence Type   ");
-				_PRINT_RAW(fp, "0x%08X ", _ES32(np->license_type));
+				fprintf(fp, " DRM Type       ");
+				_PRINT_RAW(fp, "0x%08X ", _ES32(np->drm_type));
 				fprintf(fp, "[%s]\n", name);
 			}
 			else
-				fprintf(fp, " Licence Type   0x%08X\n", _ES32(np->license_type));
+				fprintf(fp, " DRM Type       0x%08X\n", _ES32(np->drm_type));
 
 			name = _get_name(_np_app_types, _ES32(np->app_type));
 			if(name != NULL)
@@ -367,7 +638,7 @@ void _print_elf32_ehdr(FILE *fp, Elf32_Ehdr *h)
 	fprintf(fp, " Flags                  0x%08X\n", _ES32(h->e_flags));
 	fprintf(fp, " Program Headers Count  %04d\n", _ES16(h->e_phnum));
 	fprintf(fp, " Section Headers Count  %04d\n", _ES16(h->e_shnum));
-	fprintf(fp, " SH String Index        %04d\n", _ES16(h->e_shstrndx));
+	fprintf(fp, " SH String Table Index  %04d\n", _ES16(h->e_shstrndx));
 }
 
 void _print_elf64_ehdr(FILE *fp, Elf64_Ehdr *h)
@@ -395,27 +666,30 @@ void _print_elf64_ehdr(FILE *fp, Elf64_Ehdr *h)
 	fprintf(fp, " Flags                  0x%08X\n", _ES32(h->e_flags));
 	fprintf(fp, " Program Headers Count  %04d\n", _ES16(h->e_phnum));
 	fprintf(fp, " Section Headers Count  %04d\n", _ES16(h->e_shnum));
-	fprintf(fp, " SH String Index        %04d\n", _ES16(h->e_shstrndx));
+	fprintf(fp, " SH String Table Index  %04d\n", _ES16(h->e_shstrndx));
 }
 
 void _print_elf32_shdr_header(FILE *fp)
 {
 	fprintf(fp, "[*] ELF32 Section Headers:\n");
-	fprintf(fp, " Idx Name Type          Flags Address Offset Size  ES Align LK\n");
+	fprintf(fp, " Idx Name             Type          Flags Address Offset Size  ES Align LK\n");
 }
 
-void _print_elf32_shdr(FILE *fp, Elf32_Shdr *h, u32 idx)
+void _print_elf32_shdr(FILE *fp, Elf32_Shdr *h, u32 idx, s8 *shstrtab)
 {
 	const s8 *name;
 	s8 flags[4];
 
 	_get_shdr_flags(flags, _ES32(h->sh_flags));
 
-	fprintf(fp, " %03d %04X ", idx, _ES32(h->sh_name));
+	if (shstrtab != NULL)
+		fprintf(fp, " %03d %-16.16s ", idx, (shstrtab + _ES32(h->sh_name)));
+	else
+		fprintf(fp, " %03d %04X (N/A)       ", idx, _ES32(h->sh_name));
 
 	name = _get_name(_sh_types, _ES32(h->sh_type));
 	if(name != NULL)
-		fprintf(fp, "%-13s ", name);
+		fprintf(fp, "%-13.13s ", name);
 	else
 		fprintf(fp, "%08X      ", _ES32(h->sh_type));
 
@@ -426,21 +700,24 @@ void _print_elf32_shdr(FILE *fp, Elf32_Shdr *h, u32 idx)
 void _print_elf64_shdr_header(FILE *fp)
 {
 	fprintf(fp, "[*] ELF64 Section Headers:\n");
-	fprintf(fp, " Idx Name Type          Flags Address            Offset   Size     ES   Align    LK\n");
+	fprintf(fp, " Idx Name             Type          Flags Address            Offset   Size     ES   Align    LK\n");
 }
 
-void _print_elf64_shdr(FILE *fp, Elf64_Shdr *h, u32 idx)
+void _print_elf64_shdr(FILE *fp, Elf64_Shdr *h, u32 idx, s8 *shstrtab)
 {
 	const s8 *name;
 	s8 flags[4];
 
 	_get_shdr_flags(flags, _ES64(h->sh_flags));
 
-	fprintf(fp, " %03d %04X ", idx, _ES32(h->sh_name));
+	if (shstrtab != NULL)
+		fprintf(fp, " %03d %-16.16s ", idx, (shstrtab + _ES32(h->sh_name)));
+	else
+		fprintf(fp, " %03d %04X (N/A)       ", idx, _ES32(h->sh_name));
 
 	name = _get_name(_sh_types, _ES32(h->sh_type));
 	if(name != NULL)
-		fprintf(fp, "%-13s ", name);
+		fprintf(fp, "%-13.13s ", name);
 	else
 		fprintf(fp, "%08X      ", _ES32(h->sh_type));
 
@@ -506,54 +783,32 @@ bool self_print_info(FILE *fp, sce_buffer_ctxt_t *ctxt)
 {
 	u32 i, program_type;
 	const u8 *eident;
+	s8 *shstrtab = NULL;
+	s64 compress_difference = -1;
 
 	//Check for SELF.
 	if(_ES16(ctxt->cfh->category) != CF_CATEGORY_SELF)
 		return FALSE;
 
 	//Print SELF infos.
-	_print_self_header(fp, ctxt->self.selfh);
-	_print_app_info(fp, ctxt->self.ai);
-	if(ctxt->self.sv != NULL)
-		_print_sce_version(fp, ctxt->self.sv);
-
-	//Print control infos.
-	if(ctxt->self.cis != NULL)
-		LIST_FOREACH(iter, ctxt->self.cis)
-			_print_control_info(fp, (control_info_t *)iter->value);
+	_print_signed_elf_header(fp, ctxt->self.selfh);
+	_print_program_identification_header(fp, ctxt->self.ai);
 
 	program_type = _ES32(ctxt->self.ai->program_type);
-	eident = ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_offset);
+	eident = ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset);
 
 	//SPU is 32 bit.
 	if(program_type == PROGRAM_TYPE_LDR || program_type == PROGRAM_TYPE_ISO || eident[EI_CLASS] == ELFCLASS32)
 	{
 		//32 bit ELF.
-		Elf32_Ehdr *eh = (Elf32_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_offset));
-
-		//Print segment infos.
-		
-		
-		if (_ES64(ctxt->self.selfh->header_type) == 3)
-			_print_segment_info_header_3(fp);
-		else
-			_print_segment_info_header_2(fp);
-		
-		for(i = 0; i < _ES16(eh->e_phnum); i++)
-		{
-			if (_ES64(ctxt->self.selfh->header_type) == 3)
-				_print_segment_info_3(fp, &ctxt->self.si[i], i);
-			else
-				_print_segment_info_2(fp, &ctxt->self.si[i], i);
-		}
-			
+		Elf32_Ehdr *eh = (Elf32_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset));
 
 		//Print ELF header.
 		_print_elf32_ehdr(fp, eh);
 
 		Elf32_Phdr *ph = (Elf32_Phdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->phdr_offset));
 
-		//Print program headers.
+		//Print ELF program headers.
 		_print_elf32_phdr_header(fp);
 		for(i = 0; i < _ES16(eh->e_phnum); i++)
 			_print_elf32_phdr(fp, &ph[i], i);
@@ -561,62 +816,104 @@ bool self_print_info(FILE *fp, sce_buffer_ctxt_t *ctxt)
 		if(_ES16(eh->e_shnum) > 0)
 		{
 			Elf32_Shdr *sh = (Elf32_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
+			compress_difference = _get_compressed_self_diff(ctxt);
 
-			//Print section headers.
+			if (compress_difference != -1)
+			{
+				u64 shstrtab_off = _ES64(ctxt->cfh->file_offset) + _ES32(sh[_ES16(eh->e_shstrndx)].sh_offset) - compress_difference;
+
+				if (_is_shstrtab_valid((u8 *)(ctxt->scebuffer + shstrtab_off), _ES32(sh[_ES16(eh->e_shstrndx)].sh_name)))
+					shstrtab = (s8 *)(ctxt->scebuffer + shstrtab_off);
+			}
+
+			//Print ELF section headers.
 			_print_elf32_shdr_header(fp);
 			for(i = 0; i < _ES16(eh->e_shnum); i++)
-				_print_elf32_shdr(fp, &sh[i], i);
+				_print_elf32_shdr(fp, &sh[i], i, shstrtab);
+		}
+
+		//Print segment ext header.
+		if (_ES64(ctxt->self.selfh->version) == SELF_VERSION_3)
+			_print_segment_ext_header_v3_entry_names(fp);
+		else
+			_print_segment_ext_header_v2_entry_names(fp);
+
+		for(i = 0; i < _ES16(eh->e_phnum); i++)
+		{
+			if (_ES64(ctxt->self.selfh->version) == SELF_VERSION_3)
+				_print_segment_ext_header_v3_info(fp, &ctxt->self.si[i], i);
+			else
+				_print_segment_ext_header_v2_info(fp, &ctxt->self.si[i], i);
 		}
 	}
 	else
 	{
 		//64 bit ELF.
-		Elf64_Ehdr *eh = (Elf64_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_offset));
-
-		//Print segment infos.
-		if(ctxt->self.si != NULL)
-		{
-			if (_ES64(ctxt->self.selfh->header_type) == 3)
-				_print_segment_info_header_3(fp);
-			else
-				_print_segment_info_header_2(fp);
-			
-			for(i = 0; i < _ES16(eh->e_phnum); i++)
-			{
-				if (_ES64(ctxt->self.selfh->header_type) == 3)
-					_print_segment_info_3(fp, &ctxt->self.si[i], i);
-				else
-					_print_segment_info_2(fp, &ctxt->self.si[i], i);
-			}
-		}
+		Elf64_Ehdr *eh = (Elf64_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset));
 
 		//Print ELF header.
 		_print_elf64_ehdr(stdout, eh);
 
 		Elf64_Phdr *ph = (Elf64_Phdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->phdr_offset));
 
-		//Print program headers.
+		//Print ELF program headers.
 		_print_elf64_phdr_header(fp);
-		
+
 		for(i = 0; i < _ES16(eh->e_phnum); i++)
 			_print_elf64_phdr(fp, &ph[i], i);
 
 		if(_ES16(eh->e_shnum) > 0)
 		{
-
 			Elf64_Shdr *sh = (Elf64_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
+			compress_difference = _get_compressed_self_diff(ctxt);
 
-			//Print section headers.
+			if (compress_difference != -1)
+			{
+				u64 shstrtab_off = _ES64(ctxt->cfh->file_offset) + _ES64(sh[_ES16(eh->e_shstrndx)].sh_offset) - compress_difference;
+				fprintf(stdout, " Shstrtab_off            0x%016llX\n", shstrtab_off);
+				
+				//shstrtab_off = 0x5E03BB;
+				if (_is_shstrtab_valid((u8 *)(ctxt->scebuffer + shstrtab_off), _ES32(sh[_ES16(eh->e_shstrndx)].sh_name)))
+					shstrtab = (s8 *)(ctxt->scebuffer + shstrtab_off);
+			}
+
+			//Print  ELF section headers.
 			_print_elf64_shdr_header(fp);
 			for(i = 0; i < _ES16(eh->e_shnum); i++)
-				_print_elf64_shdr(fp, &sh[i], i);
+				_print_elf64_shdr(fp, &sh[i], i, shstrtab);
+		}
+
+		//Print segment extended header.
+		if(ctxt->self.si != NULL)
+		{
+			if (_ES64(ctxt->self.selfh->version) == SELF_VERSION_3)
+				_print_segment_ext_header_v3_entry_names(fp);
+			else
+				_print_segment_ext_header_v2_entry_names(fp);
+			
+			for(i = 0; i < _ES16(eh->e_phnum); i++)
+			{
+				if (_ES64(ctxt->self.selfh->version) == SELF_VERSION_3)
+					_print_segment_ext_header_v3_info(fp, &ctxt->self.si[i], i);
+				else
+					_print_segment_ext_header_v2_info(fp, &ctxt->self.si[i], i);
+			}
 		}
 	}
+
+	//Print section extented header.
+	if(ctxt->self.sv != NULL)
+		_print_section_ext_header(fp, ctxt->self.sv);
+
+	//Print supplemental headers.
+	if(ctxt->self.cis != NULL)
+		LIST_FOREACH(iter, ctxt->self.cis)
+			_print_supplemental_header(fp, (supplemental_header_t *)iter->value);
 
 	return TRUE;
 }
 
-bool self_print_encrypted_info(FILE *fp, sce_buffer_ctxt_t *ctxt)
+bool self_print_optional_info(FILE *fp, sce_buffer_ctxt_t *ctxt)
 {
 	//Print optional headers.
 	if(ctxt->mdec == TRUE)
@@ -633,8 +930,9 @@ bool self_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out)
 {
 	FILE *fp;
 	u32 i, program_type;
-
 	const u8 *eident;
+	u64 bytes_to_write = 0;
+	s64 compress_difference = -1;
 
 	//Check for SELF.
 	if(_ES16(ctxt->cfh->category) != CF_CATEGORY_SELF)
@@ -644,12 +942,12 @@ bool self_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out)
 		return FALSE;
 
 	program_type = _ES32(ctxt->self.ai->program_type);
-	eident = ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_offset);
+	eident = ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset);
 
 	//SPU is 32 bit.
 	if(program_type == PROGRAM_TYPE_LDR || program_type == PROGRAM_TYPE_ISO || eident[EI_CLASS] == ELFCLASS32)
 	{
-		//Print individuals seed.
+		//Dump individual seed.
 		if(program_type == PROGRAM_TYPE_ISO)
 		{
 			LIST_FOREACH(iter, ctxt->self.ohs)
@@ -667,7 +965,7 @@ bool self_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out)
 		}
 
 		//32 bit ELF.
-		Elf32_Ehdr ceh, *eh = (Elf32_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_offset));
+		Elf32_Ehdr ceh, *eh = (Elf32_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset));
 		_copy_es_elf32_ehdr(&ceh, eh);
 
 		//Write ELF header.
@@ -678,27 +976,42 @@ bool self_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out)
 		fwrite(ph, sizeof(Elf32_Phdr), ceh.e_phnum, fp);
 
 		//Write program data.
-		metadata_section_header_t *msh = ctxt->metash;
+		segment_certification_header_t *msh = ctxt->metash;
 		for(i = 0; i < _ES32(ctxt->metah->section_count); i++)
 		{
-			if(_ES32(msh[i].type) == METADATA_SECTION_TYPE_PHDR)
-			{
-				if(_ES32(msh[i].compressed) == METADATA_SECTION_COMPRESSED)
+			if(_ES32(msh[i].segment_type) == METADATA_SECTION_TYPE_PHDR)
+			{	
+				if(_ES32(msh[i].comp_algorithm) == COMP_ALGORITHM_ZLIB)
 				{
-					_es_elf32_phdr(&ph[_ES32(msh[i].index)]);
-					u8 *data = (u8 *)malloc(ph[_ES32(msh[i].index)].p_filesz);
+					u8 *data = (u8 *)malloc(_ES32(ph[_ES32(msh[i].segment_id)].p_filesz));
 
-					_zlib_inflate(ctxt->scebuffer + _ES64(msh[i].data_offset), _ES64(msh[i].data_size), data, ph[_ES32(msh[i].index)].p_filesz);
-					fseek(fp, ph[_ES32(msh[i].index)].p_offset, SEEK_SET);
-					fwrite(data, sizeof(u8), ph[_ES32(msh[i].index)].p_filesz, fp);
-
+					_zlib_inflate(ctxt->scebuffer + _ES64(msh[i].data_offset), _ES64(msh[i].data_size), data, _ES32(ph[_ES32(msh[i].segment_id)].p_filesz));
+					fseek(fp, _ES32(ph[_ES32(msh[i].segment_id)].p_offset), SEEK_SET);
+					fwrite(data, sizeof(u8), _ES32(ph[_ES32(msh[i].segment_id)].p_filesz), fp);
 					free(data);
 				}
 				else
 				{
-					_es_elf32_phdr(&ph[_ES32(msh[i].index)]);
-					fseek(fp, ph[_ES32(msh[i].index)].p_offset, SEEK_SET);
-					fwrite(ctxt->scebuffer + _ES64(msh[i].data_offset), sizeof(u8), _ES64(msh[i].data_size), fp);
+					fseek(fp, _ES32(ph[_ES32(msh[i].segment_id)].p_offset), SEEK_SET);
+					fwrite(ctxt->scebuffer + _ES64(msh[i].data_offset), sizeof(u8), (size_t)(_ES64(msh[i].data_size)), fp);
+				}
+			}
+		}
+
+		//Write debug sections.
+		if(_ES64(ctxt->self.selfh->shdr_offset) != 0)
+		{
+			Elf32_Shdr *sh = (Elf32_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
+			compress_difference = _get_compressed_self_diff(ctxt);
+			
+			if (compress_difference != -1)
+			{
+				u64 shstrtab_off = _ES64(ctxt->cfh->file_offset) + _ES32(sh[_ES16(eh->e_shstrndx)].sh_offset) - compress_difference;
+
+				if (_is_shstrtab_valid((u8 *)(ctxt->scebuffer + shstrtab_off), _ES32(sh[_ES16(eh->e_shstrndx)].sh_name)))
+				{
+					bytes_to_write = ((_ES64(ctxt->cfh->file_size)) - ftell(fp));
+					fwrite((ctxt->scebuffer + (_ES64(ctxt->cfh->file_size) + _ES64(ctxt->cfh->file_offset)- compress_difference - bytes_to_write)), sizeof(u8), (size_t)(bytes_to_write), fp);
 				}
 			}
 		}
@@ -714,7 +1027,7 @@ bool self_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out)
 	else
 	{
 		//64 bit ELF.
-		Elf64_Ehdr ceh, *eh = (Elf64_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_offset));
+		Elf64_Ehdr ceh, *eh = (Elf64_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset));
 		_copy_es_elf64_ehdr(&ceh, eh);
 
 		//Write ELF header.
@@ -725,36 +1038,52 @@ bool self_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out)
 		fwrite(ph, sizeof(Elf64_Phdr), ceh.e_phnum, fp);
 
 		//Write program data.
-		metadata_section_header_t *msh = ctxt->metash;
+		segment_certification_header_t *msh = ctxt->metash;
+
 		for(i = 0; i < _ES32(ctxt->metah->section_count); i++)
 		{
-			if(_ES32(msh[i].type) == METADATA_SECTION_TYPE_PHDR)
+			if(_ES32(msh[i].segment_type) == METADATA_SECTION_TYPE_PHDR)
 			{
-				if(_ES32(msh[i].compressed) == METADATA_SECTION_COMPRESSED)
+				if(_ES32(msh[i].comp_algorithm) == COMP_ALGORITHM_ZLIB)
 				{
-					_es_elf64_phdr(&ph[_ES32(msh[i].index)]);
-					u8 *data = (u8 *)malloc(ph[_ES32(msh[i].index)].p_filesz);
+					u8 *data = (u8 *)malloc((size_t)_ES64(ph[_ES32(msh[i].segment_id)].p_filesz));
 
-					_zlib_inflate(ctxt->scebuffer + _ES64(msh[i].data_offset), _ES64(msh[i].data_size), data, ph[_ES32(msh[i].index)].p_filesz);
-					fseek(fp, ph[_ES32(msh[i].index)].p_offset, SEEK_SET);
-					fwrite(data, sizeof(u8), ph[_ES32(msh[i].index)].p_filesz, fp);
-
+					_zlib_inflate(ctxt->scebuffer + _ES64(msh[i].data_offset), _ES64(msh[i].data_size), data, _ES64(ph[_ES32(msh[i].segment_id)].p_filesz));
+					fseek(fp, (long)_ES64(ph[_ES32(msh[i].segment_id)].p_offset), SEEK_SET);
+					fwrite(data, sizeof(u8), (size_t)_ES64(ph[_ES32(msh[i].segment_id)].p_filesz), fp);
 					free(data);
 				}
 				else
 				{
-					_es_elf64_phdr(&ph[_ES32(msh[i].index)]);
-					fseek(fp, ph[_ES32(msh[i].index)].p_offset, SEEK_SET);
-					fwrite(ctxt->scebuffer + _ES64(msh[i].data_offset), sizeof(u8), _ES64(msh[i].data_size), fp);
+					fseek(fp, (long)_ES64(ph[_ES32(msh[i].segment_id)].p_offset), SEEK_SET);
+					fwrite(ctxt->scebuffer + _ES64(msh[i].data_offset), sizeof(u8), (size_t)(_ES64(msh[i].data_size)), fp);
 				}
 			}
-		}		
+		}
+
+		//Write debug sections
+		if(_ES64(ctxt->self.selfh->shdr_offset) != 0)
+		{
+			Elf64_Shdr *sh = (Elf64_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
+			compress_difference = _get_compressed_self_diff(ctxt);
+
+			if (compress_difference != -1)
+			{				
+				u64 shstrtab_off = _ES64(ctxt->cfh->file_offset) + _ES64(sh[_ES16(eh->e_shstrndx)].sh_offset) - compress_difference;
+
+				if (_is_shstrtab_valid((u8 *)(ctxt->scebuffer + shstrtab_off), _ES32(sh[_ES16(eh->e_shstrndx)].sh_name)))
+				{
+					bytes_to_write = ((_ES64(ctxt->cfh->file_size)) - ftell(fp));
+					fwrite((ctxt->scebuffer + (_ES64(ctxt->cfh->file_size) + _ES64(ctxt->cfh->file_offset) - compress_difference - bytes_to_write)), sizeof(u8), (size_t)(bytes_to_write), fp);
+				}
+			}
+		}
 
 		//Write section headers.
 		if(_ES64(ctxt->self.selfh->shdr_offset) != 0)
 		{
 			Elf64_Shdr *sh = (Elf64_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
-			fseek(fp, ceh.e_shoff, SEEK_SET);
+			fseek(fp, (long)(ceh.e_shoff), SEEK_SET);
 			fwrite(sh, sizeof(Elf64_Shdr), ceh.e_shnum, fp);
 		}
 	}
@@ -762,6 +1091,170 @@ bool self_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out)
 	fclose(fp);
 
 	return TRUE;
+}
+
+
+
+bool fself_write_to_elf(sce_buffer_ctxt_t *ctxt, const s8 *elf_out)
+{
+	FILE *fp;
+	u32 i, program_type;
+	const u8 *eident;
+	u64 bytes_to_write = 0;
+	s64 compress_difference = -1;
+
+	//Check for SELF.
+	if(_ES16(ctxt->cfh->category) != CF_CATEGORY_SELF)
+		return FALSE;
+
+	if((fp = fopen(elf_out, "wb")) == NULL)
+		return FALSE;
+
+	program_type = _ES32(ctxt->self.ai->program_type);
+	eident = ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset);
+
+	//SPU is 32 bit.
+	if(program_type == PROGRAM_TYPE_LDR || program_type == PROGRAM_TYPE_ISO || eident[EI_CLASS] == ELFCLASS32)
+	{
+
+		//32 bit ELF.
+		Elf32_Ehdr ceh, *eh = (Elf32_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset));
+		_copy_es_elf32_ehdr(&ceh, eh);
+
+		//Write ELF header.
+		fwrite(eh, sizeof(Elf32_Ehdr), 1, fp);
+
+		//Write program headers.
+		Elf32_Phdr *ph = (Elf32_Phdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->phdr_offset));
+		fwrite(ph, sizeof(Elf32_Phdr), ceh.e_phnum, fp);
+
+		//Write program data.
+		fprintf(stdout, "[*] Write segments.\n");
+		segment_ext_header_t *seh = ctxt->self.si;
+
+		for(i = 0; i < ceh.e_phnum; i++)
+		{
+			//Handling LOADable program segments only.
+			if(_ES32(ph[i].p_type) == PT_LOAD)
+			{
+				if(_ES32(seh[i].comp_algorithm) == COMP_ALGORITHM_ZLIB)
+				{
+					u8 *data = (u8 *)malloc(_ES32(ph[i].p_filesz));
+
+					_zlib_inflate(ctxt->scebuffer + _ES64(seh[i].offset), _ES64(seh[i].size), data, _ES32(ph[i].p_filesz));
+					fseek(fp, _ES32(ph[i].p_offset), SEEK_SET);
+					fwrite(data, sizeof(u8), (size_t)_ES32(ph[i].p_filesz), fp);
+					free(data);
+				}
+				else
+				{
+					fseek(fp, _ES32(ph[i].p_offset), SEEK_SET);
+					fwrite(ctxt->scebuffer + _ES64(seh[i].offset), sizeof(u8), (size_t)(_ES64(seh[i].size)), fp);
+				}
+			}
+		}
+
+		fprintf(stdout, "[*] Write sections.\n");
+
+		//Write debug sections
+		if(_ES64(ctxt->self.selfh->shdr_offset) != 0)
+		{
+			Elf32_Shdr *sh = (Elf32_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
+			compress_difference = _get_compressed_self_diff(ctxt);
+			
+			if (compress_difference != -1)
+			{
+				u64 shstrtab_off = _ES64(ctxt->cfh->file_offset) + _ES32(sh[_ES16(eh->e_shstrndx)].sh_offset) - compress_difference;
+
+				if (_is_shstrtab_valid((u8 *)(ctxt->scebuffer + shstrtab_off), _ES32(sh[_ES16(eh->e_shstrndx)].sh_name)))
+				{
+					bytes_to_write = ((_ES64(ctxt->cfh->file_size)) - ftell(fp));
+					fwrite((ctxt->scebuffer + (_ES64(ctxt->cfh->file_size) + _ES64(ctxt->cfh->file_offset)- compress_difference - bytes_to_write)), sizeof(u8), (size_t)(bytes_to_write), fp);
+				}
+			}
+		}
+
+		//Write section headers.
+		if(_ES64(ctxt->self.selfh->shdr_offset) != 0)
+		{
+			Elf32_Shdr *sh = (Elf32_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
+			fseek(fp, ceh.e_shoff, SEEK_SET);
+			fwrite(sh, sizeof(Elf32_Shdr), ceh.e_shnum, fp);
+		}
+
+	}
+	else
+	{
+		//64 bit ELF.
+		Elf64_Ehdr ceh, *eh = (Elf64_Ehdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->elf_header_offset));
+		_copy_es_elf64_ehdr(&ceh, eh);
+
+		//Write ELF header.
+		fwrite(eh, sizeof(Elf64_Ehdr), 1, fp);
+
+		//Write program headers.
+		Elf64_Phdr *ph = (Elf64_Phdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->phdr_offset));
+		fwrite(ph, sizeof(Elf64_Phdr), ceh.e_phnum, fp);
+
+		//Write program data.
+		fprintf(stdout, "[*] Write segments.\n");
+		segment_ext_header_t *seh = ctxt->self.si;
+
+		for(i = 0; i < ceh.e_phnum; i++)
+		{
+			//Handling LOADable program segments only.
+			if(_ES32(ph[i].p_type) == PT_LOAD)
+			{
+				if(_ES32(seh[i].comp_algorithm) == COMP_ALGORITHM_ZLIB)
+				{
+					u8 *data = (u8 *)malloc((size_t)_ES64(ph[i].p_filesz));
+
+					_zlib_inflate(ctxt->scebuffer + _ES64(seh[i].offset), _ES64(seh[i].size), data, _ES64(ph[i].p_filesz));
+					fseek(fp, (long)_ES64(ph[i].p_offset), SEEK_SET);
+					fwrite(data, sizeof(u8), (size_t)_ES64(ph[i].p_filesz), fp);
+					free(data);
+				}
+				else
+				{
+					fseek(fp, (long)_ES64(ph[i].p_offset), SEEK_SET);
+					fwrite(ctxt->scebuffer + _ES64(seh[i].offset), sizeof(u8), (size_t)(_ES64(seh[i].size)), fp);
+				}
+			}
+		}
+
+		fprintf(stdout, "[*] Write sections.\n");
+
+		//Write debug sections.
+		if(_ES64(ctxt->self.selfh->shdr_offset) != 0)
+		{
+			Elf64_Shdr *sh = (Elf64_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
+			compress_difference = _get_compressed_self_diff(ctxt);
+
+			if (compress_difference != -1)
+			{				
+				u64 shstrtab_off = _ES64(ctxt->cfh->file_offset) + _ES64(sh[_ES16(eh->e_shstrndx)].sh_offset) - compress_difference;
+
+				if (_is_shstrtab_valid((u8 *)(ctxt->scebuffer + shstrtab_off), _ES32(sh[_ES16(eh->e_shstrndx)].sh_name)))
+				{
+					bytes_to_write = ((_ES64(ctxt->cfh->file_size)) - ftell(fp));
+					fwrite((ctxt->scebuffer + (_ES64(ctxt->cfh->file_size) + _ES64(ctxt->cfh->file_offset) - compress_difference - bytes_to_write)), sizeof(u8), (size_t)(bytes_to_write), fp);
+				}
+			}
+		}
+
+		//Write section headers.
+		if(_ES64(ctxt->self.selfh->shdr_offset) != 0)
+		{
+			Elf64_Shdr *sh = (Elf64_Shdr *)(ctxt->scebuffer + _ES64(ctxt->self.selfh->shdr_offset));
+			fseek(fp, (long)(ceh.e_shoff), SEEK_SET);
+			fwrite(sh, sizeof(Elf64_Shdr), ceh.e_shnum, fp);
+		}
+	}
+
+	fclose(fp);
+
+	return TRUE;
+
 }
 
 /*! Static zero control flags. */
@@ -779,8 +1272,9 @@ static u8 _static_control_digest[0x14] =
 
 static bool _create_control_infos(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 {
-	control_info_t *ci;
+	supplemental_header_t *ci;
 	u32 program_type = _ES32(ctxt->self.ai->program_type);
+	u32 media_binding_flags = 0x20000; // flash type by default
 
 	//Step 1.
 	switch(program_type)
@@ -794,12 +1288,12 @@ static bool _create_control_infos(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 	case PROGRAM_TYPE_NPDRM: //TODO: <-- figure more out.
 		{
 			//Add control flags.
-			ci = (control_info_t *)malloc(sizeof(control_info_t) + sizeof(ci_data_flags_t));
-			ci->type = _ES32(CONTROL_INFO_TYPE_FLAGS);
-			ci->size = _ES32(sizeof(control_info_t) + sizeof(ci_data_flags_t));
+			ci = (supplemental_header_t *)malloc(sizeof(supplemental_header_t) + sizeof(ci_data_flags_t));
+			ci->type = _ES32(SPPL_HEADER_TYPE_SELF_CONTROL_FLAGS);
+			ci->size = _ES32(sizeof(supplemental_header_t) + sizeof(ci_data_flags_t));
 			ci->next = _ES64(1);
 
-			ci_data_flags_t *cif = (ci_data_flags_t *)((u8 *)ci + sizeof(control_info_t));
+			ci_data_flags_t *cif = (ci_data_flags_t *)((u8 *)ci + sizeof(supplemental_header_t));
 
 			//Add default flags.
 			if(sconf->ctrl_flags == NULL)
@@ -823,23 +1317,28 @@ static bool _create_control_infos(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 	case PROGRAM_TYPE_LDR:
 	case PROGRAM_TYPE_NPDRM:
 		{
-			//Add digest 0x40.
-			ci = (control_info_t *)malloc(sizeof(control_info_t) + sizeof(ci_data_digest_40_t));
-			ci->type = _ES32(CONTROL_INFO_TYPE_DIGEST);
-			ci->size = _ES32(sizeof(control_info_t) + sizeof(ci_data_digest_40_t));
+			//Add elf digest header.
+			ci = (supplemental_header_t *)malloc(sizeof(supplemental_header_t) + sizeof(ci_data_digest_40_t));
+			ci->type = _ES32(SPPL_HEADER_TYPE_ELF_DIGEST_HEADER);
+			ci->size = _ES32(sizeof(supplemental_header_t) + sizeof(ci_data_digest_40_t));
 			if(program_type == PROGRAM_TYPE_NPDRM)
 				ci->next = _ES64(1);
 			else
 				ci->next = _ES64(0);
 
-			ci_data_digest_40_t *cid = (ci_data_digest_40_t *)((u8 *)ci + sizeof(control_info_t));
+			ci_data_digest_40_t *cid = (ci_data_digest_40_t *)((u8 *)ci + sizeof(supplemental_header_t));
 			memcpy(cid->digest1, _static_control_digest, 0x14);
 			memset(cid->digest2, 0, 0x14);
 			sha1(ctxt->makeself->elf, ctxt->makeself->elf_len, cid->digest2);
 
-			//TODO: check that.
-			if(program_type == PROGRAM_TYPE_NPDRM)
+			//TODO: check that. 
+			if (sconf->cap_flags != NULL)
+				media_binding_flags = _ES32((*(u32 *)(sconf->cap_flags+0x1C)));
+
+			if((program_type == PROGRAM_TYPE_NPDRM) || ((media_binding_flags & 0x40000) != 0))
+			{
 				cid->fw_version = sce_hexver_to_decver(sconf->fw_version);
+			}
 			else
 				cid->fw_version = 0;
 
@@ -856,16 +1355,16 @@ static bool _create_control_infos(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 	{
 	case PROGRAM_TYPE_NPDRM:
 		{
-			//Add NPDRM control info.
+			//Add NPDRM header.
 			if(sconf->npdrm_config == NULL)
 				return FALSE;
 
-			ci = (control_info_t *)malloc(sizeof(control_info_t) + sizeof(ci_data_npdrm_t));
-			ci->type = _ES32(CONTROL_INFO_TYPE_NPDRM);
-			ci->size = _ES32(sizeof(control_info_t) + sizeof(ci_data_npdrm_t));
+			ci = (supplemental_header_t *)malloc(sizeof(supplemental_header_t) + sizeof(ci_data_npdrm_t));
+			ci->type = _ES32(SPPL_HEADER_TYPE_NPDRM_HEADER);
+			ci->size = _ES32(sizeof(supplemental_header_t) + sizeof(ci_data_npdrm_t));
 			ci->next = _ES64(0);
 
-			ci_data_npdrm_t *cinp = (ci_data_npdrm_t *)((u8 *)ci + sizeof(control_info_t));
+			ci_data_npdrm_t *cinp = (ci_data_npdrm_t *)((u8 *)ci + sizeof(supplemental_header_t));
 
 			//Create NPDRM control info.
 			if(np_create_ci(sconf->npdrm_config, cinp) == FALSE)
@@ -963,7 +1462,7 @@ static bool _create_optional_headers(sce_buffer_ctxt_t *ctxt, self_config_t *sco
 	{
 	case PROGRAM_TYPE_ISO:
 		{
-			//Add individuals seed.
+			//Add individual seed.
 			oh = (opt_header_t *)malloc(sizeof(opt_header_t) + 0x100);
 			oh->type = _ES32(OPT_HEADER_TYPE_INDIV_SEED);
 			oh->size = _ES32(sizeof(opt_header_t) + 0x100);
@@ -984,9 +1483,9 @@ static bool _create_optional_headers(sce_buffer_ctxt_t *ctxt, self_config_t *sco
 
 static void _fill_sce_version(sce_buffer_ctxt_t *ctxt)
 {
-	ctxt->self.sv->header_type = _ES32(SUB_HEADER_TYPE_SCEVERSION);
+	ctxt->self.sv->header_type = _ES32(SECTION_EXT_HEADER_TYPE_SCEVERSION);
 	ctxt->self.sv->present = _ES32(SCE_VERSION_NOT_PRESENT);
-	ctxt->self.sv->size = _ES32(sizeof(sce_version_t));
+	ctxt->self.sv->size = _ES32(sizeof(section_ext_header_t));
 	ctxt->self.sv->unknown_3 = _ES32(0x00000000);
 }
 
@@ -996,27 +1495,27 @@ static void _add_phdr_section(sce_buffer_ctxt_t *ctxt, u32 p_type, u32 size, u32
 	ctxt->self.si[idx].offset = 0;
 	ctxt->self.si[idx].size = size;
 
-	if(p_type == PT_LOAD || p_type == PT_PS3_PRX_RELOC || p_type == 0x700000A8)
+	if(p_type == PT_LOAD || p_type == PT_SCE_PPURELA || p_type == PT_SCE_SEGSYM)
 		ctxt->self.si[idx].encrypted = 1; //Encrypted LOAD (?).
 	else
 		ctxt->self.si[idx].encrypted = 0; //No LOAD (?).
 
-	ctxt->self.si[idx].compressed = SEGMENT_INFO_NOT_COMPRESSED;
+	ctxt->self.si[idx].comp_algorithm = COMP_ALGORITHM_PLAIN;
 	ctxt->self.si[idx].unknown_0 = 0; //Unknown.
 	ctxt->self.si[idx].unknown_1 = 0; //Unknown.
 }
 
 static bool _add_shdrs_section(sce_buffer_ctxt_t *ctxt, u32 idx)
 {
-	//Add a section for the section headers.
+	//Add a segment for the section headers.
 	if(ctxt->makeself->shdrs != NULL)
 	{
 		u32 shsize = ctxt->makeself->shsize;
 		void *sec = _memdup(ctxt->makeself->shdrs, shsize);
 		sce_add_data_section(ctxt, sec, shsize, FALSE);
 
-		//Fill metadata section header.
-		sce_set_metash(ctxt, METADATA_SECTION_TYPE_SHDR, FALSE, idx);
+		//Fill segment certification header.
+		sce_set_segment_certification_header(ctxt, METADATA_SECTION_TYPE_SHDR, FALSE, idx);
 
 		return TRUE;
 	}
@@ -1052,10 +1551,10 @@ static bool _build_self_32(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 	}
 
 	//Allocate metadata section headers (one for each program header and one for the section headers).
-	ctxt->metash = (metadata_section_header_t *)malloc(sizeof(metadata_section_header_t) * (ehdr->e_phnum + 1));
+	ctxt->metash = (segment_certification_header_t *)malloc(sizeof(segment_certification_header_t) * (ehdr->e_phnum + 1));
 
 	//Copy segments, fill segment infos and metadata section headers.
-	ctxt->self.si = (segment_info_t *)malloc(sizeof(segment_info_t) * ehdr->e_phnum);
+	ctxt->self.si = (segment_ext_header_t *)malloc(sizeof(segment_ext_header_t) * ehdr->e_phnum);
 	u32 loff = 0xFFFFFFFF, skip = 0;
 	for(i = 0; i < ehdr->e_phnum; i++)
 	{
@@ -1065,7 +1564,7 @@ static bool _build_self_32(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 		_add_phdr_section(ctxt, phdrs[i].p_type, phdrs[i].p_filesz, i);
 
 		//Fill metadata section header but skip identical program header offsets.
-		if(sconf->skip_sections == TRUE && (phdrs[i].p_offset == loff || !(phdrs[i].p_type == PT_LOAD || phdrs[i].p_type == PT_PS3_PRX_RELOC || phdrs[i].p_type == 0x700000A8)))
+		if(sconf->skip_sections == TRUE && (phdrs[i].p_offset == loff || !(phdrs[i].p_type == PT_LOAD || phdrs[i].p_type == PT_SCE_PPURELA || phdrs[i].p_type == PT_SCE_SEGSYM)))
 		{
 			const s8 *name = _get_name(_ph_types, phdrs[i].p_type);
 			if(name != NULL)
@@ -1079,7 +1578,7 @@ static bool _build_self_32(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 			void *sec = _memdup(ctxt->makeself->elf + phdrs[i].p_offset, phdrs[i].p_filesz);
 			//SPU sections may be compressed.
 			sce_add_data_section(ctxt, sec, phdrs[i].p_filesz, TRUE);
-			sce_set_metash(ctxt, METADATA_SECTION_TYPE_PHDR, TRUE /*(phdrs[i].p_type == PT_LOAD || phdrs[i].p_type == PT_PS3_PRX_RELOC || phdrs[i].p_type == 0x700000A8) ? TRUE : FALSE*/, i - skip);
+			sce_set_segment_certification_header(ctxt, METADATA_SECTION_TYPE_PHDR, TRUE /*(phdrs[i].p_type == PT_LOAD || phdrs[i].p_type == PT_SCE_PPURELA || phdrs[i].p_type == PT_SCE_SEGSYM) ? TRUE : FALSE*/, i - skip);
 		}
 
 		loff = phdrs[i].p_offset;
@@ -1129,39 +1628,39 @@ static bool _build_self_64(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 		//shdrs = (Elf64_Shdr *)_memdup(ctxt->makeself->elf + ehdr->e_shoff, sizeof(Elf64_Shdr) * ehdr->e_shnum);
 	}
 
-	//Allocate metadata section headers (one for each program header and one for the section headers).
-	ctxt->metash = (metadata_section_header_t *)malloc(sizeof(metadata_section_header_t) * (ehdr->e_phnum + 1));
+	//Allocate segment certification headers (one for each program header and one for the section headers).
+	ctxt->metash = (segment_certification_header_t *)malloc(sizeof(segment_certification_header_t) * (ehdr->e_phnum + 1));
 
-	//Copy segments, fill segment infos and metadata section headers.
-	ctxt->self.si = (segment_info_t *)malloc(sizeof(segment_info_t) * ehdr->e_phnum);
+	//Copy segments, fill segment ext headers and segment certification headers.
+	ctxt->self.si = (segment_ext_header_t *)malloc(sizeof(segment_ext_header_t) * ehdr->e_phnum);
 	u32 loff = 0xFFFFFFFF, skip = 0;
 	for(i = 0; i < ehdr->e_phnum; i++)
 	{
 		_es_elf64_phdr(&phdrs[i]);
 
 		//Add section info.
-		_add_phdr_section(ctxt, phdrs[i].p_type, phdrs[i].p_filesz, i);
+		_add_phdr_section(ctxt, phdrs[i].p_type, (u32)phdrs[i].p_filesz, i);
 
 		//TODO: what if the size differs, why skip other program headers?
 		//Fill metadata section header but skip identical program header offsets.
-		if(sconf->skip_sections == TRUE && (phdrs[i].p_offset == loff || !(phdrs[i].p_type == PT_LOAD || phdrs[i].p_type == PT_PS3_PRX_RELOC || phdrs[i].p_type == 0x700000A8)))
+		if(sconf->skip_sections == TRUE && (phdrs[i].p_offset == loff || !(phdrs[i].p_type == PT_LOAD || phdrs[i].p_type == PT_SCE_PPURELA || phdrs[i].p_type == PT_SCE_SEGSYM)))
 		{
 			const s8 *name = _get_name(_ph_types, phdrs[i].p_type);
 			if(name != NULL)
-				_LOG_VERBOSE("Skipped program header %-8s @ 0x%08X (0x%08X)\n", name, phdrs[i].p_offset, phdrs[i].p_filesz);
+				_LOG_VERBOSE("Skipped program header %-8s @ 0x%016llX (0x%016llX)\n", name, phdrs[i].p_offset, phdrs[i].p_filesz);
 			else
-				_LOG_VERBOSE("Skipped program header 0x%08X @ 0x%08X (0x%08X)\n", phdrs[i].p_type, phdrs[i].p_offset, phdrs[i].p_filesz);
+				_LOG_VERBOSE("Skipped program header 0x%08X @ 0x%016llX (0x%016llX)\n", phdrs[i].p_type, phdrs[i].p_offset, phdrs[i].p_filesz);
 			skip++;
 		}
 		else
 		{
-			void *sec = _memdup(ctxt->makeself->elf + phdrs[i].p_offset, phdrs[i].p_filesz);
+			void *sec = _memdup(ctxt->makeself->elf + phdrs[i].p_offset, (u32)phdrs[i].p_filesz);
 			//PPU sections may be compressed.
-			sce_add_data_section(ctxt, sec, phdrs[i].p_filesz, TRUE);
-			sce_set_metash(ctxt, METADATA_SECTION_TYPE_PHDR, TRUE /*(phdrs[i].p_type == PT_LOAD || phdrs[i].p_type == PT_PS3_PRX_RELOC || phdrs[i].p_type == 0x700000A8) ? TRUE : FALSE*/, i - skip);
+			sce_add_data_section(ctxt, sec, (u32)phdrs[i].p_filesz, TRUE);
+			sce_set_segment_certification_header(ctxt, METADATA_SECTION_TYPE_PHDR, TRUE /*(phdrs[i].p_type == PT_LOAD || phdrs[i].p_type == PT_PS3_PRX_RELOC || phdrs[i].p_type == 0x700000A8) ? TRUE : FALSE*/, i - skip);
 		}
 
-		loff = phdrs[i].p_offset;
+		loff = (u32)phdrs[i].p_offset;
 	}
 
 	//Segment info count.
@@ -1186,9 +1685,9 @@ bool self_build_self(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 	const u8 *eident;
 
 	//Fill config values.
-	ctxt->cfh->key_revision = _ES16(sconf->key_revision);
+	ctxt->cfh->attribute = _ES16(sconf->key_revision);
 	ctxt->self.ai->auth_id = _ES64(sconf->auth_id);
-	ctxt->self.ai->vendor_id = _ES32(sconf->vendor_id);
+	ctxt->self.ai->vender_id = _ES32(sconf->vender_id);
 	ctxt->self.ai->program_type = _ES32(sconf->program_type);
 	ctxt->self.ai->version = _ES64(sconf->app_version);
 
@@ -1200,7 +1699,7 @@ bool self_build_self(sce_buffer_ctxt_t *ctxt, self_config_t *sconf)
 	}
 
 	if(sconf->indiv_seed != NULL && sconf->program_type != PROGRAM_TYPE_ISO)
-		printf("[*] Warning: Skipping individuals seed for non-ISO SELF.\n");
+		printf("[*] Warning: Skipping individual seed for non-ISO SELF.\n");
 
 	//Create optional headers.
 	if(_create_optional_headers(ctxt, sconf) == FALSE)
