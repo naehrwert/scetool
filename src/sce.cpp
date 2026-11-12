@@ -1222,9 +1222,9 @@ s8 *sce_version_to_str(u64 version)
 
 u64 sce_str_to_version(s8 *version)
 {
-	u16 h, l;
-	sscanf(version, "%02X.%02X", (u32 *)&h, (u32*)&l);
-	return ((u64)(h << 16 | l)) << 32;
+	unsigned int h = 0, l = 0;
+	sscanf(version, "%02X.%02X", &h, &l);
+	return ((u64)((h & 0xFFFF) << 16 | (l & 0xFFFF))) << 32;
 }
 
 u64 sce_hexver_to_decver(u64 version)
