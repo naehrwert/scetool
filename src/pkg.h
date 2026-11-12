@@ -38,8 +38,36 @@ typedef struct _update_package_contents_header
 } update_package_contents_header_t;
 
 
+/*! Update package header versions. */
+#define UPDATE_PACKAGE_HEADER_VERSION 3
+#define UPDATE_PACKAGE_CONTENTS_HEADER_VERSION 3
+
+/*! PKG build config. */
+typedef struct _pkg_config
+{
+	u16 key_revision;
+	u32 type;
+	u64 id;
+	u64 data_version;
+	u32 attribute;
+	u32 region;
+	u64 image_offset;
+	u64 chunk_offset;
+	u64 current_chunk;
+	u64 chunks_total;
+} pkg_config_t;
+
+/*! Find the data of the first segment with the given type (needs decrypted metadata), or NULL. */
+u8 *pkg_find_segment(sce_buffer_ctxt_t *ctxt, u32 segment_type);
+
 /*! Print PKG infos. */
 void pkg_print(FILE *fp, sce_buffer_ctxt_t *ctxt);
+
+/*! Build PKG headers and sections from raw content. */
+bool pkg_build_pkg(sce_buffer_ctxt_t *ctxt, pkg_config_t *pconf, u8 *data, u32 data_len);
+
+/*! Update PKG header fields that depend on the final section sizes. */
+void pkg_fixup_ctxt(sce_buffer_ctxt_t *ctxt);
 
 /*! Create BIN from PKG. */
 bool pkg_write_to_bin(sce_buffer_ctxt_t *ctxt, const s8 *bin_out);

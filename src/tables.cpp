@@ -233,12 +233,37 @@ id_to_name_t _ph_types[] =
 	{0, NULL}
 };
 
-/*! Certified file segment types. */
-id_to_name_t _certified_file_segment_types[] = 
+/*! Certified file segment types (SELF). */
+id_to_name_t _certified_file_segment_types[] =
 {
 	{METADATA_SECTION_TYPE_SHDR, "SHDR"},
 	{METADATA_SECTION_TYPE_PHDR, "PHDR"},
 	{METADATA_SECTION_TYPE_SCEV, "SCEV"},
+	{0, NULL}
+};
+
+/*! Certified file segment types (RVK). */
+id_to_name_t _certified_file_segment_types_rvk[] =
+{
+	{SEGMENT_TYPE_REVOKE_LIST_HEADER, "RVKHDR"},
+	{SEGMENT_TYPE_REVOKE_LIST_TABLE, "RVKTBL"},
+	{0, NULL}
+};
+
+/*! Certified file segment types (PKG). */
+id_to_name_t _certified_file_segment_types_pkg[] =
+{
+	{SEGMENT_TYPE_UPDATE_PACKAGE_HEADER, "PKGHDR"},
+	{SEGMENT_TYPE_UPDATE_PACKAGE_CONTENTS_HEADER, "PKGCONTHDR"},
+	{SEGMENT_TYPE_UPDATE_PACKAGE, "PKGCONTENT"},
+	{0, NULL}
+};
+
+/*! Certified file segment types (SPP). */
+id_to_name_t _certified_file_segment_types_spp[] =
+{
+	{SEGMENT_TYPE_SECURITY_POLICY_PROFILE_HEADER, "SPPHDR"},
+	{SEGMENT_TYPE_SECURITY_POLICY_PROFILE_SEGMENT, "SPPSEG"},
 	{0, NULL}
 };
 

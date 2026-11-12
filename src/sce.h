@@ -592,6 +592,9 @@ sce_buffer_ctxt_t *sce_create_ctxt_from_buffer(u8 *scebuffer);
 /*! Create SCE file context for SELF creation. */
 sce_buffer_ctxt_t *sce_create_ctxt_build_self(u8 *elf, u32 elf_len);
 
+/*! Create SCE file context for PKG creation. */
+sce_buffer_ctxt_t *sce_create_ctxt_build_pkg();
+
 /*! Add data section to SCE context. */
 void sce_add_data_section(sce_buffer_ctxt_t *ctxt, void *buffer, u32 size, bool may_compr);
 

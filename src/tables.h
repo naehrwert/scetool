@@ -45,8 +45,17 @@ extern id_to_name_t _sh_types[];
 /*! Program header types. */
 extern id_to_name_t _ph_types[];
 
-/*! Certified file segment types. */
+/*! Certified file segment types (SELF). */
 extern id_to_name_t _certified_file_segment_types[];
+
+/*! Certified file segment types (RVK). */
+extern id_to_name_t _certified_file_segment_types_rvk[];
+
+/*! Certified file segment types (PKG). */
+extern id_to_name_t _certified_file_segment_types_pkg[];
+
+/*! Certified file segment types (SPP). */
+extern id_to_name_t _certified_file_segment_types_spp[];
 
 /*! Key types. */
 extern id_to_name_t _key_categories[];

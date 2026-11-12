@@ -77,6 +77,15 @@ s8 *_content_id = NULL;
 s8 *_klicensee = NULL;
 s8 *_real_fname = NULL;
 s8 *_add_sig = NULL;
+s8 *_pkg_type = NULL;
+s8 *_pkg_id = NULL;
+s8 *_pkg_version = NULL;
+s8 *_pkg_attribute = NULL;
+s8 *_pkg_region = NULL;
+s8 *_pkg_image_offset = NULL;
+s8 *_pkg_chunk_offset = NULL;
+s8 *_pkg_current_chunk = NULL;
+s8 *_pkg_chunks_total = NULL;
 
 /*! Input file. */
 static s8 *_file_in = NULL;
@@ -106,6 +115,15 @@ static s8 *_file_out = NULL;
 #define VAL_KLICENSEE 'l'
 #define VAL_REAL_FNAME 'g'
 #define VAL_ADD_SIG 'j'
+#define VAL_PKG_TYPE 'B'
+#define VAL_PKG_ID 'C'
+#define VAL_PKG_VERSION 'D'
+#define VAL_PKG_ATTRIBUTE 'E'
+#define VAL_PKG_REGION 'F'
+#define VAL_PKG_IMAGE_OFFSET 'G'
+#define VAL_PKG_CHUNK_OFFSET 'H'
+#define VAL_PKG_CURRENT_CHUNK 'I'
+#define VAL_PKG_CHUNKS_TOTAL 'J'
 
 static struct option options[] = 
 {
@@ -139,15 +157,15 @@ static struct option options[] =
 	{"np-klicensee", ARG_REQ, NULL, VAL_KLICENSEE},
 	{"np-real-fname", ARG_REQ, NULL, VAL_REAL_FNAME},
 	{"np-add-sig", ARG_REQ, NULL, VAL_ADD_SIG},
-	{"pkg-type", ARG_REQ, NULL, 'B'},
-	{"pkg-id", ARG_REQ, NULL, 'C'},
-	{"pkg-version", ARG_REQ, NULL, 'D'},
-	{"pkg-attribute", ARG_REQ, NULL, 'E'},
-	{"pkg-region", ARG_REQ, NULL, 'F'},
-	{"pkg-image-offset", ARG_REQ, NULL, 'G'},
-	{"pkg-chunk-offset", ARG_REQ, NULL, 'H'},
-	{"pkg-current-chunk", ARG_REQ, NULL, 'I'},
-	{"pkg-chunks-total", ARG_REQ, NULL, 'J'},
+	{"pkg-type", ARG_REQ, NULL, VAL_PKG_TYPE},
+	{"pkg-id", ARG_REQ, NULL, VAL_PKG_ID},
+	{"pkg-version", ARG_REQ, NULL, VAL_PKG_VERSION},
+	{"pkg-attribute", ARG_REQ, NULL, VAL_PKG_ATTRIBUTE},
+	{"pkg-region", ARG_REQ, NULL, VAL_PKG_REGION},
+	{"pkg-image-offset", ARG_REQ, NULL, VAL_PKG_IMAGE_OFFSET},
+	{"pkg-chunk-offset", ARG_REQ, NULL, VAL_PKG_CHUNK_OFFSET},
+	{"pkg-current-chunk", ARG_REQ, NULL, VAL_PKG_CURRENT_CHUNK},
+	{"pkg-chunks-total", ARG_REQ, NULL, VAL_PKG_CHUNKS_TOTAL},
 	{NULL, ARG_NULL, NULL, 0}
 };
 
@@ -175,7 +193,7 @@ static void print_usage()
 	printf(" -p, --data-path         Path/of/the/data      Define the path of the 'data' dir.\n");
 	printf(" -v, --verbose                                 Enable verbose output.\n");
 	printf(" -r, --raw                                     Enable raw value output.\n");
-	printf(" -t, --template          File-in               Template file (SELF only)\n");
+	printf(" -t, --template          File-in               Template file (SELF/PKG)\n");
 	printf(" -0, --category          SELF/RVK/PKG/SPP      SCE File Category\n");
 	printf(" -1, --compress-data     TRUE/FALSE(default)   Whether to compress data or not.\n");
 	printf(" -s, --skip-sections     TRUE(default)/FALSE   Whether to skip sections or not.\n");
@@ -200,14 +218,14 @@ static void print_usage()
 	printf(" -g, --np-real-fname     e.g. EBOOT.BIN        Real Filename\n");
 	printf(" -j, --np-add-sig        TRUE/FALSE(default)   Whether to add a NP sig. or not.\n");
 	printf(" -B, --pkg-type          1 to 8                Update package type.\n");
-	printf(" -C  --pkg-id            64 bits value         Update package id.\n");
-	printf(" -D  --pkg-version       e.g. 0003004100000000 Update package version.\n");
-	printf(" -E  --pkg-attribute     32 bits value         Update package attribute.\n");
-	printf(" -F  --pkg-region        32 bits value         Update package region.\n");
-	printf(" -G  --pkg-image-offset  0(default)            Update package image offset.\n");
-	printf(" -H  --pkg-chunk-offset  0(default)            Update package chunk offset.\n");
-	printf(" -I  --pkg-current-chunk 1(default)            Update package current chunk.\n");
-	printf(" -J  --pkg-chunks-total  1(default)            Update package chunks total.\n");
+	printf(" -C, --pkg-id            64 bits value         Update package id.\n");
+	printf(" -D, --pkg-version       e.g. 0003004100000000 Update package version.\n");
+	printf(" -E, --pkg-attribute     32 bits value         Update package attribute.\n");
+	printf(" -F, --pkg-region        32 bits value         Update package region.\n");
+	printf(" -G, --pkg-image-offset  0(default)            Update package image offset.\n");
+	printf(" -H, --pkg-chunk-offset  0(default)            Update package chunk offset.\n");
+	printf(" -I, --pkg-current-chunk 1(default)            Update package current chunk.\n");
+	printf(" -J, --pkg-chunks-total  1(default)            Update package chunks total.\n");
 
 	//getchar();
 
@@ -218,7 +236,7 @@ static void parse_args(int argc, char **argv)
 {
 	char c;
 
-	while((c = getopt_long(argc, argv, "hki:d:e:p:vrt:0:1:s:2:m:K:3:4:5:A:6:7:8:9:a:b:c:f:l:g:j:", options, NULL)) != -1)
+	while((c = getopt_long(argc, argv, "hki:d:e:p:vrt:0:1:s:2:m:K:3:4:5:A:6:7:8:9:a:b:c:f:l:g:j:B:C:D:E:F:G:H:I:J:", options, NULL)) != -1)
 	{
 		switch(c)
 		{
@@ -326,6 +344,33 @@ static void parse_args(int argc, char **argv)
 			break;
 		case VAL_ADD_SIG:
 			_add_sig = optarg;
+			break;
+		case VAL_PKG_TYPE:
+			_pkg_type = optarg;
+			break;
+		case VAL_PKG_ID:
+			_pkg_id = optarg;
+			break;
+		case VAL_PKG_VERSION:
+			_pkg_version = optarg;
+			break;
+		case VAL_PKG_ATTRIBUTE:
+			_pkg_attribute = optarg;
+			break;
+		case VAL_PKG_REGION:
+			_pkg_region = optarg;
+			break;
+		case VAL_PKG_IMAGE_OFFSET:
+			_pkg_image_offset = optarg;
+			break;
+		case VAL_PKG_CHUNK_OFFSET:
+			_pkg_chunk_offset = optarg;
+			break;
+		case VAL_PKG_CURRENT_CHUNK:
+			_pkg_current_chunk = optarg;
+			break;
+		case VAL_PKG_CHUNKS_TOTAL:
+			_pkg_chunks_total = optarg;
 			break;
 		case '?':
 			print_usage();

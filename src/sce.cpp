@@ -24,6 +24,7 @@
 #include "zlib.h"
 #include "self.h"
 #include "np.h"
+#include "pkg.h"
 
 void _print_cert_file_header(FILE *fp, cert_file_header_t *h)
 {
@@ -87,12 +88,41 @@ static void _print_segment_cert_header_entry_names(FILE *fp)
 	fprintf(fp, " Idx Offset   Size     SegmentType SegmentId SignAlgorithm Sig EncAlgorithm Key IV CompAlgorithm\n");
 }
 
-void _print_segment_cert_header(FILE *fp, segment_certification_header_t *sch, u32 idx)
+/*! Pick the segment type name table for a certified file category. */
+static id_to_name_t *_get_segment_type_table(u16 category)
 {
-	const s8 *name;
-	name = _get_name(_certified_file_segment_types, _ES32(sch->segment_type));
+	switch(category)
+	{
+	case CF_CATEGORY_SELF:
+		return _certified_file_segment_types;
+	case CF_CATEGORY_RVK:
+		return _certified_file_segment_types_rvk;
+	case CF_CATEGORY_PKG:
+		return _certified_file_segment_types_pkg;
+	case CF_CATEGORY_SPP:
+		return _certified_file_segment_types_spp;
+	default:
+		return NULL;
+	}
+}
 
-	fprintf(fp, " %03d %08llX %08llX %s        %02X        ", 
+void _print_segment_cert_header(FILE *fp, segment_certification_header_t *sch, u32 idx, u16 category)
+{
+	const s8 *name = NULL;
+	s8 raw_name[16];
+	id_to_name_t *table = _get_segment_type_table(category);
+
+	if(table != NULL)
+		name = _get_name(table, _ES32(sch->segment_type));
+
+	//Unknown category or segment type: print the raw value.
+	if(name == NULL)
+	{
+		sprintf(raw_name, "0x%02X", _ES32(sch->segment_type));
+		name = raw_name;
+	}
+
+	fprintf(fp, " %03d %08llX %08llX %-11s %02X        ",
 		idx, _ES64(sch->data_offset), _ES64(sch->data_size), name, _ES32(sch->segment_id));
 
 	if(_ES32(sch->sign_algorithm) == SIGN_ALGORITHM_SHA1_HMAC)
@@ -359,6 +389,27 @@ sce_buffer_ctxt_t *sce_create_ctxt_build_self(u8 *elf, u32 elf_len)
 	return res;
 }
 
+sce_buffer_ctxt_t *sce_create_ctxt_build_pkg()
+{
+	sce_buffer_ctxt_t *res;
+
+	if((res = _sce_create_ctxt()) == NULL)
+		return NULL;
+
+	res->cfh->magic = _ES32(CF_MAGIC);
+	res->cfh->version = _ES32(CF_VERSION_2);
+	res->cfh->category = _ES16(CF_CATEGORY_PKG);
+
+	//Empty SELF lists, so the generic layout code sees no supplemental/optional headers.
+	res->self.cis = list_create();
+	res->self.ohs = list_create();
+
+	//Section list.
+	res->secs = list_create();
+
+	return res;
+}
+
 void sce_add_data_section(sce_buffer_ctxt_t *ctxt, void *buffer, u32 size, bool may_compr)
 {
 	sce_section_ctxt_t *sctxt = (sce_section_ctxt_t *)malloc(sizeof(sce_section_ctxt_t));
@@ -514,7 +565,7 @@ void _sce_fixup_ctxt(sce_buffer_ctxt_t *ctxt)
 		//TODO
 		break;
 	case CF_CATEGORY_PKG:
-		//TODO
+		pkg_fixup_ctxt(ctxt);
 		break;
 	case CF_CATEGORY_SPP:
 		//TODO
@@ -1198,7 +1249,7 @@ void sce_print_encrypted_info(FILE *fp, sce_buffer_ctxt_t *ctxt, u8 *keyset)
 	//Print segment certification headers info.
 	_print_segment_cert_header_entry_names(fp);
 	for(i = 0; i < _ES32(ctxt->metah->section_count); i++)
-		_print_segment_cert_header(fp, &ctxt->metash[i], i);
+		_print_segment_cert_header(fp, &ctxt->metash[i], i, _ES16(ctxt->cfh->category));
 
 	//Print keys.
 	_print_sce_file_keys(fp, ctxt);

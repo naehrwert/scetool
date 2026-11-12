@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "types.h"
 #include "config.h"
@@ -44,6 +45,15 @@ extern s8 *_app_type;
 extern s8 *_content_id;
 extern s8 *_real_fname;
 extern s8 *_add_sig;
+extern s8 *_pkg_type;
+extern s8 *_pkg_id;
+extern s8 *_pkg_version;
+extern s8 *_pkg_attribute;
+extern s8 *_pkg_region;
+extern s8 *_pkg_image_offset;
+extern s8 *_pkg_chunk_offset;
+extern s8 *_pkg_current_chunk;
+extern s8 *_pkg_chunks_total;
 
 static bool _is_hexdigit(s8 c)
 {
@@ -290,6 +300,174 @@ static bool _fill_npdrm_config(self_config_t *sconf)
 	return TRUE;
 }
 
+/*! Parse a required hexadecimal option. */
+static bool _get_hex_arg(const s8 *arg, const s8 *name, u64 *out)
+{
+	if(arg == NULL)
+	{
+		printf("[*] Error: Please specify %s.\n", name);
+		return FALSE;
+	}
+	if(_is_hexnumber(arg) == FALSE)
+	{
+		printf("[*] Error (%s): Please provide a valid hexadecimal number.\n", name);
+		return FALSE;
+	}
+	*out = _x_to_u64(arg);
+	return TRUE;
+}
+
+/*! Parse an optional hexadecimal option, falling back to a default value. */
+static bool _get_hex_arg_opt(const s8 *arg, const s8 *name, u64 def, u64 *out)
+{
+	if(arg == NULL)
+	{
+		*out = def;
+		return TRUE;
+	}
+	return _get_hex_arg(arg, name, out);
+}
+
+/*! Fill PKG config values from a template PKG. */
+static bool _fill_pkg_config_template(s8 *file, pkg_config_t *pconf)
+{
+	bool res = FALSE;
+	u8 *buf = _read_buffer(file, NULL);
+
+	if(buf == NULL)
+	{
+		printf("[*] Error: Could not load template %s\n", file);
+		return FALSE;
+	}
+
+	sce_buffer_ctxt_t *ctxt = sce_create_ctxt_from_buffer(buf);
+	if(ctxt == NULL)
+		printf("[*] Error: Could not process template %s\n", file);
+	else if(_ES16(ctxt->cfh->category) != CF_CATEGORY_PKG)
+		printf("[*] Error: Template %s is not a PKG.\n", file);
+	else if(sce_decrypt_header(ctxt, NULL, NULL) == FALSE)
+		printf("[*] Error: Could not decrypt template header.\n");
+	else
+	{
+		update_package_header_t *pkgh = (update_package_header_t *)pkg_find_segment(ctxt, SEGMENT_TYPE_UPDATE_PACKAGE_HEADER);
+		update_package_contents_header_t *pkgch = (update_package_contents_header_t *)pkg_find_segment(ctxt, SEGMENT_TYPE_UPDATE_PACKAGE_CONTENTS_HEADER);
+
+		if(pkgh == NULL || pkgch == NULL)
+			printf("[*] Error: Template has no update package headers.\n");
+		else
+		{
+			_LOG_VERBOSE("Template header decrypted.\n");
+
+			pconf->type = _ES32(pkgh->type);
+			pconf->id = _ES64(pkgh->id);
+			pconf->data_version = _ES64(pkgh->data_version);
+			pconf->attribute = _ES32(pkgh->attribute);
+			pconf->region = _ES32(pkgh->region);
+			pconf->image_offset = _ES64(pkgh->image_offset);
+			pconf->chunk_offset = _ES64(pkgch->chunk_offset);
+			pconf->current_chunk = _ES64(pkgch->current_chunk);
+			pconf->chunks_total = _ES64(pkgch->chunks_total);
+
+			res = TRUE;
+		}
+	}
+
+	if(ctxt != NULL)
+		free(ctxt);
+	free(buf);
+
+	return res;
+}
+
+/*! Warn about an option that is taken from the template instead. */
+static void _warn_template_arg(const s8 *arg, const s8 *name)
+{
+	if(arg != NULL)
+		printf("[*] Warning: --%s ignored, taken from template.\n", name);
+}
+
+static bool _fill_pkg_config(pkg_config_t *pconf)
+{
+	u64 v;
+
+	memset(pconf, 0, sizeof(pkg_config_t));
+
+	//PKGs always use key revision 0.
+	pconf->key_revision = 0;
+
+	if(_template != NULL)
+	{
+		if(_fill_pkg_config_template(_template, pconf) == FALSE)
+			return FALSE;
+
+		_warn_template_arg(_pkg_type, "pkg-type");
+		_warn_template_arg(_pkg_id, "pkg-id");
+		_warn_template_arg(_pkg_version, "pkg-version");
+		_warn_template_arg(_pkg_attribute, "pkg-attribute");
+		_warn_template_arg(_pkg_region, "pkg-region");
+	}
+	else
+	{
+		if(_get_hex_arg(_pkg_type, "an update package type", &v) == FALSE)
+			return FALSE;
+		pconf->type = (u32)v;
+
+		if(_get_hex_arg(_pkg_id, "an update package id", &pconf->id) == FALSE)
+			return FALSE;
+		if(_get_hex_arg(_pkg_version, "an update package version", &pconf->data_version) == FALSE)
+			return FALSE;
+
+		if(_get_hex_arg(_pkg_attribute, "an update package attribute", &v) == FALSE)
+			return FALSE;
+		pconf->attribute = (u32)v;
+
+		if(_get_hex_arg(_pkg_region, "an update package region", &v) == FALSE)
+			return FALSE;
+		pconf->region = (u32)v;
+
+		//Defaults without a template.
+		pconf->image_offset = 0;
+		pconf->chunk_offset = 0;
+		pconf->current_chunk = 1;
+		pconf->chunks_total = 1;
+	}
+
+	//Image offset and chunk fields may always be overridden.
+	if(_get_hex_arg_opt(_pkg_image_offset, "update package image offset", pconf->image_offset, &pconf->image_offset) == FALSE)
+		return FALSE;
+	if(_get_hex_arg_opt(_pkg_chunk_offset, "update package chunk offset", pconf->chunk_offset, &pconf->chunk_offset) == FALSE)
+		return FALSE;
+	if(_get_hex_arg_opt(_pkg_current_chunk, "update package current chunk", pconf->current_chunk, &pconf->current_chunk) == FALSE)
+		return FALSE;
+	if(_get_hex_arg_opt(_pkg_chunks_total, "update package chunks total", pconf->chunks_total, &pconf->chunks_total) == FALSE)
+		return FALSE;
+
+	if(pconf->type < 1 || pconf->type > 8)
+	{
+		printf("[*] Error: Update package type must be 1 to 8.\n");
+		return FALSE;
+	}
+
+	if(pconf->current_chunk == 0 || pconf->current_chunk > pconf->chunks_total)
+	{
+		printf("[*] Error: Current chunk must be 1 to chunks total.\n");
+		return FALSE;
+	}
+
+	_LOG_VERBOSE("Using:\n");
+	_IF_VERBOSE(printf(" Type          0x%08X\n", pconf->type));
+	_IF_VERBOSE(printf(" Id            0x%016llX\n", pconf->id));
+	_IF_VERBOSE(printf(" Data Version  0x%016llX\n", pconf->data_version));
+	_IF_VERBOSE(printf(" Attribute     0x%08X\n", pconf->attribute));
+	_IF_VERBOSE(printf(" Region        0x%08X\n", pconf->region));
+	_IF_VERBOSE(printf(" Image Offset  0x%016llX\n", pconf->image_offset));
+	_IF_VERBOSE(printf(" Chunk Offset  0x%016llX\n", pconf->chunk_offset));
+	_IF_VERBOSE(printf(" Current Chunk 0x%016llX\n", pconf->current_chunk));
+	_IF_VERBOSE(printf(" Chunks Total  0x%016llX\n", pconf->chunks_total));
+
+	return TRUE;
+}
+
 void frontend_print_infos(s8 *file)
 {
 	u8 *buf = _read_buffer(file, NULL);
@@ -514,6 +692,9 @@ void frontend_encrypt(s8 *file_in, s8 *file_out)
 		return;
 	}
 
+	//Only the SELF path fills it; keep it defined for the NPDRM check below.
+	memset(&sconf, 0, sizeof(self_config_t));
+
 	u8 *keyset = NULL;
 	if(_keyset != NULL)
 	{
@@ -576,12 +757,30 @@ void frontend_encrypt(s8 *file_in, s8 *file_out)
 	}
 	else if(strcmp(_category, "PKG") == 0)
 	{
-		printf("soon...\n");
-		return;
+		pkg_config_t pconf;
+
+		if(_fill_pkg_config(&pconf) == FALSE)
+			return;
+
+		ctxt = sce_create_ctxt_build_pkg();
+		if(ctxt == NULL || pkg_build_pkg(ctxt, &pconf, file, file_len) == FALSE)
+		{
+			printf("[*] Error: PKG not built.\n");
+			return;
+		}
+		printf("[*] PKG built.\n");
+
+		//PKG content may be compressed.
+		can_compress = TRUE;
 	}
 	else if(strcmp(_category, "SPP") == 0)
 	{
 		printf("soon...\n");
+		return;
+	}
+	else
+	{
+		printf("[*] Error: Unknown category %s.\n", _category);
 		return;
 	}
 

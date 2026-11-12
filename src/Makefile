@@ -1,14 +1,15 @@
 CC=g++
-CFLAGS=-g -O0 -Wall
+CFLAGS=-g -O0 -Wall -MMD -MP
 OS_TARGET=scetool
 LDFLAGS=-lz
+BINDIR=/usr/local/bin
 OBJS=aes.o aes_omac.o bn.o ec.o ecdsa.o frontend.o getopt.o keys.o list.o main.o\
 	mt19937.o np.o pkg.o rvk.o sce.o self.o sha1.o spp.o tables.o util.o
 .SILENT:
 .SUFFIXES: .c .cpp .o
 
 $(OS_TARGET): $(OBJS)
-	${LINK}
+	${LINK_STATUS}
 	if $(CC) $(CFLAGS) $(OBJS) -o $(OS_TARGET) $(LDFLAGS) $(LIBS); then \
 		${LINK_OK}; \
 	else \
@@ -18,7 +19,7 @@ $(OS_TARGET): $(OBJS)
 
 %.o: %.c
 	${COMPILE_STATUS}
-	if ${CC} ${CFLAGS} ${CFLAGS} -c -o $@ $<; then \
+	if ${CC} ${CFLAGS} -c -o $@ $<; then \
 		${COMPILE_OK}; \
 	else \
 		${COMPILE_FAILED}; \
@@ -26,7 +27,7 @@ $(OS_TARGET): $(OBJS)
 
 %.o: %.cpp
 	${COMPILE_STATUS}
-	if ${CC} ${CFLAGS} ${CFLAGS} -c -o $@ $<; then \
+	if ${CC} ${CFLAGS} -c -o $@ $<; then \
 		${COMPILE_OK}; \
 	else \
 		${COMPILE_FAILED}; \
@@ -34,7 +35,9 @@ $(OS_TARGET): $(OBJS)
 
 clean:
 	@printf "\033[K\033[0;32mCleaning\033[1;32m\033[0;32m...\033[0m\n"
-	rm -rf *.o $(OS_TARGET)
+	rm -rf *.o *.d $(OS_TARGET)
+
+-include $(OBJS:.o=.d)
 
 install:
 	@printf "\033[K\033[0;32mInstalling\033[1;32m\033[0;32m...\033[0m\n"

@@ -3,6 +3,7 @@ NP local license handling (C) 2012 by flatz
 
 ==> Setup <==
  - /data/keys : Keyfile.
+ - /data/internal_keys : Internal keyfile (used when no keyset in /data/keys matches).
  - /data/ldr_curves : Loader curves (7744 bytes).
  - /data/vsh_curves : VSH curves (360 bytes).
  - /data/idps : IDPS as binary file
@@ -10,6 +11,10 @@ NP local license handling (C) 2012 by flatz
  - /rifs/* : *.rif files
  - /raps/* : *.rap files
  - /klics/* : *.klic files
+
+ Key and curve files are looked up in the directory given with -p/--data-path
+ (or, without -p, in the directory from the "PS3" environment variable);
+ a file that is not found there is taken from ./data.
 
 ==> Keyfile Format <==
  [keyname]
@@ -56,42 +61,96 @@ NP local license handling (C) 2012 by flatz
 
 ==> Help Text <==
 USAGE: scetool [options] command
-COMMANDS                Parameters            Explanation
- -h, --help                                   Print this help.
- -k, --print-keys                             List keys.
- -i, --print-infos      File-in               Print SCE file info.
- -d, --decrypt          File-in File-out      Decrypt/dump SCE file.
- -e, --encrypt          File-in File-out      Encrypt/create SCE file.
-OPTIONS                 Possible Values       Explanation
- -v, --verbose                                Enable verbose output.
- -r, --raw                                    Enable raw value output.
- -t, --template         File-in               Template file (SELF only)
- -0, --category         SELF/RVK/PKG/SPP      SCE File Category
- -1, --compress-data    TRUE/FALSE(default)   Whether to compress data or not.
- -s, --skip-sections    TRUE(default)/FALSE   Whether to skip sections or not.
- -2, --key-revision     e.g. 00,01,...,0A,... Key Revision
- -m, --meta-info        64 bytes              Use provided meta info to decrypt.
+COMMANDS                 Parameters            Explanation
+ -h, --help                                    Print this help.
+ -k, --print-keys                              List keys.
+ -i, --print-infos       File-in               Print SCE file info.
+ -d, --decrypt           File-in File-out      Decrypt/dump SCE file.
+ -e, --encrypt           File-in File-out      Encrypt/create SCE file.
+OPTIONS                  Possible Values       Explanation
+ -p, --data-path         Path/of/the/data      Define the path of the 'data' dir.
+ -v, --verbose                                 Enable verbose output.
+ -r, --raw                                     Enable raw value output.
+ -t, --template          File-in               Template file (SELF/PKG)
+ -0, --category          SELF/RVK/PKG/SPP      SCE File Category
+ -1, --compress-data     TRUE/FALSE(default)   Whether to compress data or not.
+ -s, --skip-sections     TRUE(default)/FALSE   Whether to skip sections or not.
+ -2, --key-revision      e.g. 00,01,...,0A,... Key Revision
+ -m, --meta-info         64 bytes              Use provided meta info to decrypt.
+ -K, --keyset            32(Key)16(IV)
+                         40(Pub)21(Priv)1(CT)  Override keyset.
+ -3, --program-auth-id   e.g. 1010000001000003 Authority ID
+ -4, --program-vender-id e.g. 01000002         Vender ID
+ -5, --program-type      LV0/LV1/LV2/APP/ISO/
+                         LDR/NPDRM             Program Type
+ -A, --self-app-version  e.g. 0001000000000000 Application Version
+ -6, --self-fw-version   e.g. 0003004100000000 Firmware Version
+ -7, --self-add-shdrs    TRUE(default)/FALSE   Whether to add ELF shdrs or not.
+ -8, --self-ctrl-flags   32 bytes              Override control flags.
+ -9, --self-cap-flags    32 bytes              Override capability flags.
+ -a, --self-indiv-seed   256 bytes             Individuals Seed (ISO only)
+ -b, --np-drm-type       LOCAL/FREE            DRM Type
+ -c, --np-app-type       SPRX/EXEC/USPRX/UEXEC App Type (U* for updates)
+ -f, --np-content-id                           Content ID
+ -l, --np-klicensee      16 bytes              Override klicensee.
+ -g, --np-real-fname     e.g. EBOOT.BIN        Real Filename
+ -j, --np-add-sig        TRUE/FALSE(default)   Whether to add a NP sig. or not.
+ -B, --pkg-type          1 to 8                Update package type.
+ -C, --pkg-id            64 bits value         Update package id.
+ -D, --pkg-version       e.g. 0003004100000000 Update package version.
+ -E, --pkg-attribute     32 bits value         Update package attribute.
+ -F, --pkg-region        32 bits value         Update package region.
+ -G, --pkg-image-offset  0(default)            Update package image offset.
+ -H, --pkg-chunk-offset  0(default)            Update package chunk offset.
+ -I, --pkg-current-chunk 1(default)            Update package current chunk.
+ -J, --pkg-chunks-total  1(default)            Update package chunks total.
 
- -K, --keyset           32(Key)16(IV)
-                        40(Pub)21(Priv)1(CT)  Override keyset.
- -3, --program-auth-id     e.g. 1010000001000003 Authority ID
- -4, --program-vender-id   e.g. 01000002         Vender ID
- -5, --program-type        LV0/LV1/LV2/APP/ISO/
-                        LDR/NPDRM             Program Type
- -A, --self-app-version e.g. 0001000000000000 Application Version
- -6, --self-fw-version  e.g. 0003004100000000 Firmware Version
- -7, --self-add-shdrs   TRUE(default)/FALSE   Whether to add ELF shdrs or not.
- -8, --self-ctrl-flags  32 bytes              Override control flags.
- -9, --self-cap-flags   32 bytes              Override capability flags.
- -b, --np-drm-type      LOCAL/FREE            DRM Type
- -c, --np-app-type      SPRX/EXEC/USPRX/UEXEC App Type (U* for updates)
- -f, --np-content-id                          Content ID
- -l, --np-klicensee     16 bytes              Override klicensee.
- -g, --np-real-fname    e.g. EBOOT.BIN        Real Filename
- -j, --np-add-sig       TRUE/FALSE(default)   Whether to add a NP sig. or not.
+==> PKG Creation <==
+ Update packages (.pkg) are built with category PKG. The content (e.g. a tar
+ archive) becomes the encrypted third segment; both headers are generated.
+
+ Without a template, -B..-F are required, -G..-J default to 0/0/1/1:
+  scetool --category PKG --pkg-type 1 --pkg-id FFF
+          --pkg-version 0004008400000000 --pkg-attribute 0 --pkg-region A0000000
+          --compress-data TRUE -e content.bin out.pkg
+
+ With a template PKG, type/id/version/attribute/region are taken from it
+ (-B..-F are ignored with a warning); image offset and chunk fields are taken
+ from it too, but -G..-J override them:
+  scetool --category PKG --template original.pkg --compress-data TRUE
+          -e content.bin out.pkg
+
+ Notes:
+ - Key revision is always 0000 for PKG (-2 is not used).
+ - -1 compresses the content segment only; header segments are never compressed.
+ - -s is not used, a PKG always has 3 segments.
+ - -K may be used to override the keyset.
+ - Data size, compressed size, chunk size and file size are always calculated.
+ - Only single chunk packages are created by default (chunk 1 of 1).
+
+==> Building <==
+ Windows: Visual Studio 2022 with the "Visual Studio 2017 - Windows XP (v141_xp)"
+          toolset (individual component "C++ Windows XP Support for VS 2017 (v141)
+          tools"), static CRT (/MT, /MTd). zlib 1.4 static libraries: see zlib/README.MD.
+ Linux:   cd src && make (needs g++ and zlib development files).
 
 ==> History <==
 
+Version 0.3.2 b5
+- Added PKG (update package) creation, see "PKG Creation".
+- Added options -B..-J (--pkg-*) for PKG creation.
+- Template option now supports PKG files too.
+- Segment certification headers now show category specific segment types
+  (SELF: SHDR/PHDR/SCEV, PKG: PKGHDR/PKGCONTHDR/PKGCONTENT, RVK: RVKHDR/RVKTBL,
+  SPP: SPPHDR/SPPSEG); unknown types are printed as raw values.
+- PKG headers are now located by segment type when printing/decrypting.
+- Fixed stack corruption when parsing version strings.
+- Fixed printf format mismatches of 64 bit values on 32 bit builds.
+- Fixed PKG content output file not being closed.
+- Fixed use of uninitialized values when encrypting non-SELF categories.
+- Fixed compiler warnings (64 to 32 bit truncations, unused variables).
+- Builds with VS2022 (v141_xp toolset, Windows XP and newer) and zlib 1.4.
+- Makefile: header dependency tracking, fixed duplicated flags.
 Version 0.3.1
 - Updated Program Authority IDs.
 - Fixed Vsh Curve loader.
