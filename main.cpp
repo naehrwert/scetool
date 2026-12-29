@@ -201,7 +201,7 @@ static void print_usage()
 
 static void parse_args(int argc, char **argv)
 {
-	char c;
+	int c;
 
 #ifdef CONFIG_CUSTOM_INDIV_SEED
 	while((c = getopt_long(argc, argv, "hki:d:e:vrt:0:1:s:2:m:K:3:4:5:A:6:7:8:9:a:b:c:f:l:g:j:", options, NULL)) != -1)
